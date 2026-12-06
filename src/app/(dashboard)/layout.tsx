@@ -1,20 +1,85 @@
 import * as React from "react";
+import { redirect } from "next/navigation";
 import "@/styles/tokens.css";
-import { DashboardShell } from "@/components/navigation/dashboard-shell";
+import { AuthenticatedDashboardShell } from "@/components/navigation/authenticated-dashboard-shell";
+import type {
+  GlobalSearchItem,
+  ShellFacilitySummary,
+  ShellUserProfile,
+} from "@/components/shared/types";
+import { ApiFailure } from "@/server/api/errors";
+import { requirePrincipal } from "@/server/auth/session";
+import { getDb } from "@/server/db/client";
 
-/**
- * Shared Dashboard Application Shell Layout (Phase 1B).
- *
- * Uses Suspense boundary around DashboardShell so client components reading
- * URL search parameters (facility scope, forecast horizon) safely support
- * Next.js App Router rendering without build-time pre-render failures.
- *
- * Mock demonstration data is used by default until Phase 1A server session
- * and facility endpoints are integrated by Codex lead.
- */
-export default function DashboardLayout({
+export const dynamic = "force-dynamic";
+
+export default async function DashboardLayout({
   children,
 }: Readonly<{ children: React.ReactNode }>) {
+  const actor = await requirePrincipal().catch((error) => {
+    if (error instanceof ApiFailure && error.status === 401) redirect("/login");
+    throw error;
+  });
+
+  const isAdmin = actor.roles.includes("PLATFORM_ADMIN");
+  const [userRecord, facilityRecords] = await Promise.all([
+    getDb().user.findUnique({
+      where: { id: actor.id },
+      select: { name: true, email: true },
+    }),
+    getDb().facility.findMany({
+      where: isAdmin
+        ? { status: "ACTIVE" }
+        : { id: { in: actor.facilityIds }, status: "ACTIVE" },
+      select: {
+        id: true,
+        code: true,
+        name: true,
+        type: true,
+        status: true,
+        storageCapabilities: true,
+      },
+      orderBy: { code: "asc" },
+    }),
+  ]);
+
+  const initialUser: ShellUserProfile = {
+    id: actor.id,
+    name: userRecord?.name ?? "MediBridge User",
+    email: userRecord?.email ?? "",
+    roles: actor.roles,
+    facilityIds: actor.facilityIds,
+    isMockPreview: false,
+  };
+
+  const initialFacilities: ShellFacilitySummary[] = facilityRecords.map((f) => ({
+    id: f.id,
+    code: f.code,
+    name: f.name,
+    type: f.type,
+    status: f.status,
+    storageCapabilities: f.storageCapabilities,
+  }));
+
+  const initialSearchItems: GlobalSearchItem[] = [
+    {
+      id: "screen-dashboard",
+      group: "Screen",
+      title: "Operational Dashboard",
+      subtitle: "Verified role and authorised facility scope",
+      href: "/dashboard",
+    },
+    ...initialFacilities.map((facility) => ({
+      id: `facility-${facility.id}`,
+      group: "Facility" as const,
+      title: facility.name,
+      subtitle: `${facility.type} · ${facility.storageCapabilities.join(", ")}`,
+      code: facility.code,
+      href: `/dashboard?facilityId=${facility.id}`,
+      provenance: "VERIFIED" as const,
+    })),
+  ];
+
   return (
     <React.Suspense
       fallback={
@@ -29,7 +94,15 @@ export default function DashboardLayout({
         </div>
       }
     >
-      <DashboardShell>{children}</DashboardShell>
+      <AuthenticatedDashboardShell
+        initialUser={initialUser}
+        initialFacilities={initialFacilities}
+        initialNotifications={[]}
+        initialBadges={{}}
+        initialSearchItems={initialSearchItems}
+      >
+        {children}
+      </AuthenticatedDashboardShell>
     </React.Suspense>
   );
 }

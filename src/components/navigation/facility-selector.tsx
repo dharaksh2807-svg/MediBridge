@@ -100,6 +100,9 @@ export function FacilitySelector({ className }: { className?: string }) {
                 {selectedFacility.name}
               </span>
             </>
+          ) : !user.roles.includes("PLATFORM_ADMIN") &&
+            accessibleFacilities.length === 0 ? (
+            "No Assigned Facilities"
           ) : (
             "All Facilities"
           )}

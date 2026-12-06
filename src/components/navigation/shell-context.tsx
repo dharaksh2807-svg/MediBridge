@@ -109,14 +109,13 @@ export function ShellProvider({
   const searchItems = initialSearchItems ?? MOCK_SEARCH_ITEMS;
 
   const accessibleFacilities = React.useMemo(() => {
-    if (
-      user.roles.includes("PLATFORM_ADMIN") ||
-      user.facilityIds.length === 0
-    ) {
+    if (user.roles.includes("PLATFORM_ADMIN")) {
       return facilities;
     }
-    const scoped = facilities.filter((f) => user.facilityIds.includes(f.id));
-    return scoped.length > 0 ? scoped : facilities;
+    if (user.facilityIds.length === 0) {
+      return [];
+    }
+    return facilities.filter((f) => user.facilityIds.includes(f.id));
   }, [facilities, user]);
 
   const urlFacilityId = searchParams.get("facilityId");
@@ -240,11 +239,13 @@ export function ShellProvider({
   );
 
   const navBadges: Partial<Record<NavBadgeKey, number>> = React.useMemo(
-    () => ({
-      ...MOCK_NAV_BADGE_COUNTS,
-      ...initialBadges,
-      unreadNotifications: unreadCount,
-    }),
+    () =>
+      initialBadges !== undefined
+        ? { ...initialBadges, unreadNotifications: unreadCount }
+        : {
+            ...MOCK_NAV_BADGE_COUNTS,
+            unreadNotifications: unreadCount,
+          },
     [initialBadges, unreadCount],
   );
 

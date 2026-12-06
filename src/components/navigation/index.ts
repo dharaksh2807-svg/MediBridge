@@ -1,4 +1,5 @@
 export { DashboardShell, type DashboardShellProps } from "./dashboard-shell";
+export { AuthenticatedDashboardShell } from "./authenticated-dashboard-shell";
 export { AppSidebar } from "./app-sidebar";
 export { AppHeader } from "./app-header";
 export {

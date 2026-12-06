@@ -1,18 +1,11 @@
 /**
  * Shared frontend display contracts aligned to docs/API_CONTRACTS.md
  * and Phase 0C.2 approved rules.
- *
- * NOTE: These mirror the authoritative server DTOs in src/contracts/
- * while antigravity/ui-shell develops independently of codex/phase-1a.
  */
 
-export type CanonicalRoleCode =
-  | "PLATFORM_ADMIN"
-  | "FACILITY_MANAGER"
-  | "INVENTORY_OFFICER"
-  | "LOGISTICS_COORDINATOR"
-  | "PROCUREMENT_OFFICER"
-  | "AUDITOR";
+import type { RoleCode } from "@/contracts/auth";
+
+export type CanonicalRoleCode = RoleCode;
 
 export type DataProvenance = "VERIFIED" | "ESTIMATED" | "SIMULATED";
 
