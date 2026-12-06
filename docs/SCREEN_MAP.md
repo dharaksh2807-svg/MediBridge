@@ -1,5 +1,7 @@
 # MediBridge — Complete Application Screen Map & Architecture
 
+> Phase 0D: `IMPLEMENTATION_CONTRACT.md` is binding where earlier draft text conflicts. Phase 0C.3 verification was skipped by owner choice; see `PHASE_1_READINESS.md`.
+
 **Status:** Phase 0B Draft — Pending Phase 0A Contract Reconciliation
 **Scope:** Complete Navigation Tree, Page Hierarchy, Screen-by-Screen Architecture (all 12 required attributes), RBAC Permission Matrix, Modal/Drawer Inventory, User Journeys, Complete Transfer Lifecycle Coverage, and Implementation Order
 **Target Stack:** Next.js App Router, TypeScript, PostgreSQL (Neon) + Prisma, Auth.js, Tailwind CSS, shadcn/ui, Recharts, Leaflet
@@ -595,3 +597,8 @@ Every stage from detection to ledger reconciliation maps to a dedicated, role-ga
 5. **Wave 5 — Command, Notifications, Decision Support & Governance:** `S-01` (`/dashboard`), `S-20` (`/notifications`), `S-16` (`/assistant` + drawer), `S-17` (`/simulator`), `S-18` (`/analytics`), `S-19` (`/admin`). *Depends on:* Dashboard summary aggregator, notification service, read-only AI adapter, simulation runner, analytics/audit APIs, admin config APIs.
 
 6. **Wave 6 — Hardening & QA:** RBAC enforcement verification, Leaflet SSR/fallback QA, WCAG 2.1 AA keyboard/contrast audit, and responsive testing (`375px`, `768px`, `1280px`, `1536px`) across all screens.
+
+## Phase 0C.2 — Approved route, role and lifecycle reconciliation
+This section supersedes the Phase 0B Draft/Pending Phase 0A notice and legacy five-role matrix above. Phase 0A contracts have now been reconciled. Canonical role codes are PLATFORM_ADMIN, FACILITY_MANAGER, INVENTORY_OFFICER, LOGISTICS_COORDINATOR, PROCUREMENT_OFFICER and AUDITOR; replace all legacy labels in permission logic and screen matrices. Human-readable labels may differ, but these codes are authoritative. Role permissions are constrained by active FacilityMembership except PLATFORM_ADMIN. Network donor candidate summaries are visible to authenticated roles; raw facility inventory, batches, ledger and internal audit require facility scope.
+
+Transfer screens implement PENDING_APPROVAL → RESERVED as one approval/reservation action; omit separate APPROVED state. Dispatch uses reserved allocations. Pre-dispatch cancellation requires reason and releases reservations; post-dispatch cancellation is blocked. Receipt captures good and damaged quantities per batch; close-exception records missing/discrepant units. Show expiry, reservation expiry, provenance and INR SIMULATED cost labels. Inventory screens distinguish physical, reserved, quarantined, expired, usable and in-transit quantities. See `IMPLEMENTATION_CONTRACT.md` for binding API and state semantics.

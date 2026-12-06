@@ -1,5 +1,7 @@
 # MediBridge — Database Schema Specification
 
+> Phase 0D: `IMPLEMENTATION_CONTRACT.md` is binding where earlier draft text conflicts. Phase 0C.3 verification was skipped by owner choice; see `PHASE_1_READINESS.md`.
+
 **ORM:** Prisma  
 **Database:** PostgreSQL (Neon)  
 **ID convention:** UUID or CUID2; choose one convention consistently during Phase 1.  
@@ -103,3 +105,23 @@ Do not permit arbitrary status updates. Every transition has a dedicated use cas
 - Ledger, transfer events and audit events are append-only.
 - Master data should be deactivated, not hard-deleted once referenced.
 - Synthetic demo data may be reset only through an explicit seed/reset command guarded by environment.
+
+
+## 8. Approved Phase 0C.2 schema corrections (binding)
+This section supersedes conflicting schema choices above. See `IMPLEMENTATION_CONTRACT.md` for full semantics.
+
+### Global conventions
+- All primary keys use PostgreSQL-compatible UUIDs (`@default(uuid())`). Neon pooled URL is runtime-only; direct URL is used for migrations.
+- Currency is ISO code plus integer minor units; demo default is INR and synthetic rates are labelled SIMULATED.
+
+### Required schema changes
+- Remove `InboundSupply`; confirmed inbound is derived by shared helper from Transfer shipment lines and eligible PurchaseOrderLine records.
+- `MedicineBatch.expiryDate` is a calendar DATE interpreted in facility timezone.
+- `InventoryLedgerEntry.batchId` is required. Replace `quantityDelta`/bucket representation with signed integer `physicalDelta`, `reservedDelta`, `quarantinedDelta`, `expiredDelta` (zero defaults). Add database checks for nonnegative buckets and `reserved + quarantined + expired <= physical`. Entries are append-only.
+- `InventoryLedgerEntry.idempotencyKey` is indexed but NOT unique. Add `IdempotencyRecord` with primary key `key`, `action`, `entityType`, `entityId`, `requestHash`, `createdAt`. `TransferEvent.idempotencyKey` is also a non-unique correlation field.
+- Add `StockPolicy.minRemainingShelfLifeDays` (nullable), `deliverySafetyBufferMinutes`, `serviceDependencyScore`.
+- Add `TransportPricingProfile` and `SupplierMedicine` entities.
+- Add `Transfer.reservationExpiresAt`; do not model a separate APPROVED state (approval reserves atomically and transitions to RESERVED).
+- Expand `TransferLineBatch` with `batchNumberSnapshot`, `batchExpirySnapshot`, nullable `recipientBatchId`, `allocatedQuantity`, `dispatchedQuantity`, `receivedGoodQuantity`, `receivedDamagedQuantity`, `discrepancyQuantity`; enforce good + damaged + discrepancy <= dispatched.
+
+All quantity buckets are disjoint subsets of physical. In-transit quantity is derived from dispatched shipment lines, never stored as facility on-hand. See contract for expiry, write-off, dispatch, receipt and transaction rules.
