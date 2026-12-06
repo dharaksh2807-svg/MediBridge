@@ -94,3 +94,9 @@ Every result must display `SIMULATED`. Do not use illustrative rates as real mar
 - Keep expected outputs in automated tests.
 - Clearly label synthetic, simulated and estimated information.
 - Do not claim real-time hospital integration, validated clinical predictions or live transport quotes.
+
+
+## 7. Approved deterministic clock and accounting rules
+The demo uses a fixed ISO `scenarioAsOf` from seed configuration, injected into every expiry, forecast, reservation-expiry, ETA/deadline and simulation calculation. Never rely on wall-clock `new Date()` in deterministic domain decisions. Expiry is evaluated using each facility's local calendar date. Resetting the seed must restore identical outputs.
+
+Demo currency is INR; all synthetic transport and supplier rates are labelled SIMULATED and stored in integer minor units. Transfer approval reserves donor batches atomically; dispatch consumes reserved allocations; receipt separates good and damaged quantities; missing units are closed through an explicit exception/discrepancy action. No simulated operation mutates production or patient data.
