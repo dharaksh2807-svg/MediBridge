@@ -4,6 +4,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "@/generated/prisma/client";
 import type { Prisma } from "@/generated/prisma/client";
+import { seedSyntheticDataset } from "../../scripts/seed/run";
 // Explicit opt-in against an isolated database with the foundation migration applied.
 const connection = process.env.TEST_DATABASE_URL;
 const db = connection
@@ -133,4 +134,66 @@ describe.skipIf(!db)("PostgreSQL migration integrity", () => {
       await db!.medicineBatch.findUnique({ where: { id: batchId } }),
     ).toBeNull();
   });
+
+  it("verifies Phase 1C additive seed against PostgreSQL constraints and rolls back cleanly", async () => {
+    const rollback = new Error("SEED_TEST_ROLLBACK");
+    const preBatchCount = await db!.medicineBatch.count();
+    await expect(
+      db!.$transaction(
+        async (tx) => {
+          const res = await seedSyntheticDataset(
+            {
+              $transaction: (fn: (t: Prisma.TransactionClient) => Promise<unknown>) =>
+                fn(tx),
+            } as never,
+            {
+              scenarioAsOf:
+                process.env.SCENARIO_AS_OF ?? "2026-12-06T00:00:00.000Z",
+              password:
+                process.env.DEMO_SEED_PASSWORD ??
+                "synthetic-test-password-12345",
+            },
+          );
+          expect(["APPLIED", "APPLIED_ADDITIVE", "ALREADY_APPLIED"]).toContain(
+            res.status,
+          );
+          const [facilities, medicines, batches, ledgerSums] = await Promise.all([
+            tx.facility.count(),
+            tx.medicine.count(),
+            tx.medicineBatch.findMany({
+              select: {
+                id: true,
+                physicalQuantity: true,
+                reservedQuantity: true,
+                quarantinedQuantity: true,
+                expiredQuantity: true,
+              },
+            }),
+            tx.inventoryLedgerEntry.groupBy({
+              by: ["batchId"],
+              _sum: {
+                physicalDelta: true,
+                reservedDelta: true,
+                quarantinedDelta: true,
+                expiredDelta: true,
+              },
+            }),
+          ]);
+          expect(facilities).toBeGreaterThanOrEqual(10);
+          expect(medicines).toBeGreaterThanOrEqual(30);
+          const sumMap = new Map(ledgerSums.map((s) => [s.batchId, s._sum]));
+          for (const batch of batches) {
+            const sums = sumMap.get(batch.id);
+            expect(sums?.physicalDelta ?? 0).toBe(batch.physicalQuantity);
+            expect(sums?.reservedDelta ?? 0).toBe(batch.reservedQuantity);
+            expect(sums?.quarantinedDelta ?? 0).toBe(batch.quarantinedQuantity);
+            expect(sums?.expiredDelta ?? 0).toBe(batch.expiredQuantity);
+          }
+          throw rollback;
+        },
+        { timeout: 60000 },
+      ),
+    ).rejects.toThrow("SEED_TEST_ROLLBACK");
+    expect(await db!.medicineBatch.count()).toBe(preBatchCount);
+  }, 60000);
 });

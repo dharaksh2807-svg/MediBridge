@@ -619,10 +619,49 @@ describe("MediBridge reproducible scenario fixtures & expected outputs", () => {
       dataset.simulationRuns[0].outputSnapshot.operationalInventoryMutated,
     ).toBe(false);
   });
+
+  it("enforces FEFO-consistent historical consumption across multi-batch fixtures", () => {
+    const checkFefoAfterArrival = (
+      facCode: string,
+      medCode: string,
+      earlierBatchNo: string,
+      laterBatchNo: string,
+      arrivalOffsetDay: number,
+    ) => {
+      const earlierBatch = getBatches(dataset, facCode, medCode).find(
+        (b) => b.batchNumber === earlierBatchNo,
+      )!;
+      const laterBatch = getBatches(dataset, facCode, medCode).find(
+        (b) => b.batchNumber === laterBatchNo,
+      )!;
+      const arrivalMs = new Date(SCENARIO_AS_OF).getTime() + arrivalOffsetDay * 86_400_000;
+      const laterPostArrival = dataset.inventoryLedgerEntries.filter(
+        (e) =>
+          e.batchId === laterBatch.id &&
+          e.eventType === "CONSUMPTION" &&
+          e.createdAt.getTime() >= arrivalMs,
+      );
+      const earlierPostArrival = dataset.inventoryLedgerEntries.filter(
+        (e) =>
+          e.batchId === earlierBatch.id &&
+          e.eventType === "CONSUMPTION" &&
+          e.createdAt.getTime() >= arrivalMs,
+      );
+      expect(laterPostArrival).toHaveLength(0);
+      expect(earlierPostArrival.length).toBeGreaterThan(0);
+    };
+
+    checkFefoAfterArrival("DEMO-A", "DEMO-X", "DEMO-0-0", "DEMO-0-1", -31);
+    checkFefoAfterArrival("DEMO-B", "DEMO-X", "DEMO-1-0", "DEMO-1-1", -31);
+    checkFefoAfterArrival("DEMO-C", "DEMO-X", "DEMO-2-0", "DEMO-2-1", -31);
+    checkFefoAfterArrival("DEMO-D", "SYN-MED-02", "B-D-M02-01", "B-D-M02-02", -45);
+    checkFefoAfterArrival("DEMO-E", "SYN-MED-03", "B-E-M03-01", "B-E-M03-02", -40);
+  });
 });
 
 describe("seedSyntheticDataset runner transactional safeguards", () => {
   const makeTxMock = (overrides?: {
+    markers?: Record<string, { action: string; requestHash: string }>;
     existingMarker?: { action: string; requestHash: string } | null;
     userCount?: number;
   }) => {
@@ -630,30 +669,58 @@ describe("seedSyntheticDataset runner transactional safeguards", () => {
     const tx = {
       $executeRaw: vi.fn().mockResolvedValue(1),
       idempotencyRecord: {
-        findUnique: vi.fn().mockResolvedValue(overrides?.existingMarker ?? null),
+        findUnique: vi.fn().mockImplementation(async ({ where }: { where: { key: string } }) => {
+          if (overrides?.markers && where.key in overrides.markers) {
+            return overrides.markers[where.key];
+          }
+          if (overrides?.existingMarker && where.key === SEED_VERSION) {
+            return overrides.existingMarker;
+          }
+          return null;
+        }),
         create: vi.fn().mockResolvedValue({ key: SEED_VERSION }),
       },
-      user: { count: vi.fn().mockResolvedValue(overrides?.userCount ?? 0), createMany: createManySpy },
-      facility: { count: vi.fn().mockResolvedValue(overrides?.userCount ? 10 : 0), createMany: createManySpy },
-      medicine: { count: vi.fn().mockResolvedValue(overrides?.userCount ? 30 : 0), createMany: createManySpy },
-      medicineBatch: { count: vi.fn().mockResolvedValue(100) , createMany: createManySpy },
-      consumptionRecord: { count: vi.fn().mockResolvedValue(3000), createMany: createManySpy },
-      role: { createMany: createManySpy },
-      userRole: { createMany: createManySpy },
-      facilityMembership: { createMany: createManySpy },
-      supplier: { createMany: createManySpy },
-      supplierMedicine: { createMany: createManySpy },
-      transportPricingProfile: { createMany: createManySpy },
+      user: {
+        count: vi.fn().mockResolvedValue(overrides?.userCount ?? 0),
+        findMany: vi.fn().mockResolvedValue([]),
+        createMany: createManySpy,
+      },
+      facility: {
+        count: vi.fn().mockResolvedValue(overrides?.userCount ? 10 : 0),
+        findMany: vi.fn().mockResolvedValue([]),
+        createMany: createManySpy,
+      },
+      medicine: {
+        count: vi.fn().mockResolvedValue(overrides?.userCount ? 30 : 0),
+        findMany: vi.fn().mockResolvedValue([]),
+        createMany: createManySpy,
+      },
+      medicineBatch: {
+        count: vi.fn().mockResolvedValue(100),
+        findMany: vi.fn().mockResolvedValue([]),
+        createMany: createManySpy,
+      },
+      consumptionRecord: {
+        count: vi.fn().mockResolvedValue(3000),
+        findMany: vi.fn().mockResolvedValue([]),
+        createMany: createManySpy,
+      },
+      role: { findMany: vi.fn().mockResolvedValue([]), createMany: createManySpy },
+      userRole: { findMany: vi.fn().mockResolvedValue([]), createMany: createManySpy },
+      facilityMembership: { findMany: vi.fn().mockResolvedValue([]), createMany: createManySpy },
+      supplier: { findMany: vi.fn().mockResolvedValue([]), createMany: createManySpy },
+      supplierMedicine: { findMany: vi.fn().mockResolvedValue([]), createMany: createManySpy },
+      transportPricingProfile: { findMany: vi.fn().mockResolvedValue([]), createMany: createManySpy },
       routeCache: { createMany: createManySpy },
-      stockPolicy: { createMany: createManySpy },
-      purchaseOrder: { createMany: createManySpy },
+      stockPolicy: { findMany: vi.fn().mockResolvedValue([]), createMany: createManySpy },
+      purchaseOrder: { count: vi.fn().mockResolvedValue(6), createMany: createManySpy },
       purchaseOrderLine: { createMany: createManySpy },
       recommendation: { createMany: createManySpy },
       recommendationCandidate: { createMany: createManySpy },
-      transfer: { createMany: createManySpy },
+      transfer: { count: vi.fn().mockResolvedValue(5), createMany: createManySpy },
       transferLineBatch: { createMany: createManySpy },
       transferEvent: { createMany: createManySpy },
-      inventoryLedgerEntry: { createMany: createManySpy },
+      inventoryLedgerEntry: { count: vi.fn().mockResolvedValue(7778), createMany: createManySpy },
       simulationRun: { createMany: createManySpy },
       decisionExplanation: { createMany: createManySpy },
       auditEvent: { createMany: createManySpy },
@@ -716,5 +783,46 @@ describe("seedSyntheticDataset runner transactional safeguards", () => {
         password: "synthetic-demo-password-1234",
       }),
     ).rejects.toThrow(/empty database/);
+  });
+
+  it("upgrades an existing foundation seed additively without touching existing rows", async () => {
+    const { db, tx } = makeTxMock({
+      markers: {
+        "medibridge-foundation-v1": {
+          action: "DEMO_SEED",
+          requestHash: `foundation-v1:${SCENARIO_AS_OF}`,
+        },
+      },
+      userCount: 6,
+    });
+    const res = await seedSyntheticDataset(db as never, {
+      scenarioAsOf: SCENARIO_AS_OF,
+      password: "synthetic-demo-password-1234",
+    });
+    expect(res.status).toBe("APPLIED_ADDITIVE");
+    expect(tx.idempotencyRecord.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          key: "medibridge-synthetic-additive-v1",
+          action: "DEMO_SEED_ADDITIVE",
+        }),
+      }),
+    );
+
+    const repeat = makeTxMock({
+      markers: {
+        "medibridge-synthetic-additive-v1": {
+          action: "DEMO_SEED_ADDITIVE",
+          requestHash: `medibridge-synthetic-additive-v1:${SCENARIO_AS_OF}`,
+        },
+      },
+      userCount: 13,
+    });
+    const repeatRes = await seedSyntheticDataset(repeat.db as never, {
+      scenarioAsOf: SCENARIO_AS_OF,
+      password: "synthetic-demo-password-1234",
+    });
+    expect(repeatRes.status).toBe("ALREADY_APPLIED");
+    expect(repeat.createManySpy).not.toHaveBeenCalled();
   });
 });

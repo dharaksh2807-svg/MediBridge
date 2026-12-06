@@ -1,6 +1,8 @@
 import { createHash } from "node:crypto";
 
 export const SEED_VERSION = "medibridge-synthetic-engine-v1";
+export const FOUNDATION_SEED_VERSION = "medibridge-foundation-v1";
+export const ADDITIVE_SEED_VERSION = "medibridge-synthetic-additive-v1";
 export const SCENARIO_AS_OF = "2026-12-06T00:00:00.000Z";
 export const DEMO_CURRENCY = "INR";
 export const DEMO_TIMEZONE = "Asia/Kolkata";

@@ -74,7 +74,7 @@ type PolicyDefinition = {
 type ConsumptionSchedule = {
   facilityCode: string;
   medicineCode: string;
-  targetBatchNumber: string;
+  targetBatchNumber: string | ((dayOffset: number) => string);
   dailyQuantity: (dayOffset: number) => number | null;
 };
 
@@ -209,16 +209,19 @@ export function buildOperationalData(
         `Invalid consumption ref ${schedule.facilityCode}/${schedule.medicineCode}`,
       );
     }
-    const bKey = batchKey(
-      schedule.facilityCode,
-      schedule.medicineCode,
-      schedule.targetBatchNumber,
-    );
-    const entries = batchConsumptionByKey.get(bKey) ?? [];
-
     for (let d = -90; d < 0; d++) {
       const qty = schedule.dailyQuantity(d);
       if (qty === null) continue;
+      const targetBatch =
+        typeof schedule.targetBatchNumber === "function"
+          ? schedule.targetBatchNumber(d)
+          : schedule.targetBatchNumber;
+      const bKey = batchKey(
+        schedule.facilityCode,
+        schedule.medicineCode,
+        targetBatch,
+      );
+      const entries = batchConsumptionByKey.get(bKey) ?? [];
       const dayTs = utcDay(asOf, d);
       const dayDate = utcDay(asOf, d, true);
       consumption.push({
@@ -234,8 +237,8 @@ export function buildOperationalData(
       if (qty > 0) {
         entries.push({ dayOffset: d, qty });
       }
+      batchConsumptionByKey.set(bKey, entries);
     }
-    batchConsumptionByKey.set(bKey, entries);
   };
 
   const batchDefs: BatchDefinition[] = [];
@@ -300,7 +303,7 @@ export function buildOperationalData(
   registerConsumption({
     facilityCode: "DEMO-A",
     medicineCode: "DEMO-X",
-    targetBatchNumber: "DEMO-0-1",
+    targetBatchNumber: (d) => (d >= -31 ? "DEMO-0-0" : "DEMO-0-1"),
     dailyQuantity: () => 5,
   });
 
@@ -327,7 +330,7 @@ export function buildOperationalData(
   registerConsumption({
     facilityCode: "DEMO-B",
     medicineCode: "DEMO-X",
-    targetBatchNumber: "DEMO-1-1",
+    targetBatchNumber: (d) => (d >= -31 ? "DEMO-1-0" : "DEMO-1-1"),
     dailyQuantity: () => 1,
   });
 
@@ -352,7 +355,7 @@ export function buildOperationalData(
   registerConsumption({
     facilityCode: "DEMO-C",
     medicineCode: "DEMO-X",
-    targetBatchNumber: "DEMO-2-1",
+    targetBatchNumber: (d) => (d >= -31 ? "DEMO-2-0" : "DEMO-2-1"),
     dailyQuantity: () => 1,
   });
 
@@ -441,7 +444,7 @@ export function buildOperationalData(
   registerConsumption({
     facilityCode: "DEMO-D",
     medicineCode: "SYN-MED-02",
-    targetBatchNumber: "B-D-M02-02",
+    targetBatchNumber: (d) => (d >= -45 ? "B-D-M02-01" : "B-D-M02-02"),
     dailyQuantity: () => 4,
   });
 
@@ -561,7 +564,7 @@ export function buildOperationalData(
   registerConsumption({
     facilityCode: "DEMO-E",
     medicineCode: "SYN-MED-03",
-    targetBatchNumber: "B-E-M03-02",
+    targetBatchNumber: (d) => (d >= -40 ? "B-E-M03-01" : "B-E-M03-02"),
     dailyQuantity: () => 2,
   });
 
