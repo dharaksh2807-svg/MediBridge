@@ -171,3 +171,16 @@ A user can:
 11. Inspect audit history.
 
 All data and operational results are synthetic/simulated.
+
+
+## 7. Approved Phase 0C.2 binding decisions
+This section supersedes conflicting draft language above; see `IMPLEMENTATION_CONTRACT.md` for complete field/API rules.
+
+### Canonical roles
+Use exactly `PLATFORM_ADMIN`, `FACILITY_MANAGER`, `INVENTORY_OFFICER`, `LOGISTICS_COORDINATOR`, `PROCUREMENT_OFFICER`, `AUDITOR`. Multi-role permission union remains constrained by active FacilityMembership; PLATFORM_ADMIN is global. Network-level reads expose catalogue, active facility metadata and aggregated eligible donor summaries only; raw inventory, batches, ledger, quarantine details and internal audit are facility-scoped. Out-of-scope authenticated requests return 403; unauthenticated requests return 401.
+
+### Binding inventory and transfer rules
+InventoryLedgerEntry is batch-specific (non-null batchId) and stores signed physical/reserved/quarantined/expired deltas. Buckets are disjoint subsets of physical; usable = max(0, physical - reserved - quarantined - expired); in-transit is transfer-line state, not facility physical stock. Consumption and ConsumptionRecord commit atomically. Idempotency uses IdempotencyRecord keyed per request; ledger/event idempotency keys are indexed correlation fields, not unique per batch row. Transfer approval atomically reserves FEFO batches; no separate APPROVED state. Dispatch consumes only reserved allocations. Cancellation is pre-dispatch only. Receipt distinguishes good, damaged and discrepancy quantities. See the implementation contract for exact state, permission and API rules.
+
+### Approved operational defaults
+UUID primary keys; Neon pooled runtime/direct migration URLs; INR currency for simulated rate cards; fixed injected scenarioAsOf clock. All forecasts, costs and routing remain estimates/simulations, not clinical or verified guarantees. DEC-01–DEC-12 are owner-approved using the modified Phase 0C.1.1 rules. INV-02 is resolved during Phase 1; INV-03/04 during logistics implementation.
