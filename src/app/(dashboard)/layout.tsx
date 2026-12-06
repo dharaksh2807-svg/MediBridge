@@ -19,7 +19,7 @@ export default function DashboardLayout({
     <React.Suspense
       fallback={
         <div className="flex min-h-screen bg-[#F8FAFC]">
-          <div className="hidden w-64 shrink-0 bg-[#0F172A] xl:block" />
+          <div className="hidden shrink-0 bg-[#0F172A] lg:block lg:w-[68px] xl:w-64" />
           <div className="flex min-w-0 flex-1 flex-col">
             <div className="h-14 border-b border-[#E2E8F0] bg-white" />
             <main className="mx-auto w-full max-w-[1600px] p-6">
