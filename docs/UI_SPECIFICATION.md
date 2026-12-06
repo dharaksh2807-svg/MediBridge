@@ -1,9 +1,11 @@
 # MediBridge — UI/UX Architecture & Implementation Specification
 
-**Status:** Phase 0B draft; see `PHASE_0C_AUDIT.md` and `IMPLEMENTATION_CONTRACT.md` for unresolved conflicts, existing contracts and unsupported UI proposals.
+> Phase 0D: `IMPLEMENTATION_CONTRACT.md` is binding where earlier draft text conflicts. Phase 0C.3 verification was skipped by owner choice; see `PHASE_1_READINESS.md`.
+
+**Status:** Phase 0B Draft — Pending Phase 0A Contract Reconciliation
 **Scope:** Complete Enterprise Healthcare Design System, Four Intelligence Dimensions, Shell Architecture, Screen-by-Screen UI/UX Specification, and Accessibility Standards
 **Target Stack:** Next.js App Router, TypeScript, Tailwind CSS, shadcn/ui, Recharts, Leaflet, Auth.js (RBAC)
-**Architectural Grounding:** MediBridge project context. Phase 0A is now available; screen capabilities below remain proposals where the Phase 0C screen mapping identifies missing contracts or unresolved conflicts.
+**Architectural Grounding:** MediBridge Global Project Context & Feature Scope. **Dependency Notice:** Phase 0A documentation (`docs/PROJECT_SPEC.md`, `docs/ARCHITECTURE.md`, database schema, and API specification) was not present in this workspace during authoring. No database entities or API endpoints have been invented; all data/API references are marked for reconciliation against Phase 0A once available.
 
 ---
 
@@ -417,3 +419,9 @@ Built on Next.js App Router nested layouts (`app/(app)/layout.tsx`) organized in
 - **Sign In (`/login`):** Centered navy-accented card on `#F8FAFC`, Auth.js sign-in form, inline invalid-credential alert, keyboard focus management, and non-production synthetic demo role indicator.
 - **First-Login Onboarding (`/onboarding`):** Shown only when a newly provisioned user lacks an assigned default facility/region view preference or needs to acknowledge synthetic-data operational rules; redirects immediately to `/dashboard` once confirmed.
 - **System Boundary Screens:** Dedicated `403 Insufficient Permissions` (shows current role + required role + Return CTA), `404 Not Found` (with `⌘K` search CTA), and `500 Unexpected Error` (`error.tsx` with retry and digest ID, never raw stack traces).
+
+
+## Phase 0C.2 — Approved operational and permission contract
+This binding addendum supersedes legacy role labels and conflicting transfer/accounting behavior in this UI specification. Use exactly six role codes: PLATFORM_ADMIN, FACILITY_MANAGER, INVENTORY_OFFICER, LOGISTICS_COORDINATOR, PROCUREMENT_OFFICER, AUDITOR. Display names may be human-friendly, but permission checks use these codes and active FacilityMembership scope. Network donor views show aggregated eligible candidate summaries only; never show another facility's raw ledger, quarantine notes, manual adjustments or internal audit details. UI action visibility is advisory; server APIs enforce permissions.
+
+Transfer screens implement PROPOSED → PENDING_APPROVAL → RESERVED → DISPATCHED → IN_TRANSIT → PARTIALLY_RECEIVED → COMPLETED, with REJECTED/CANCELLED/EXCEPTION outcomes. Do not show a separate APPROVED stage. Approval means reservation succeeded atomically. Dispatch uses pre-reserved batch allocations. Reservation expiry is visible and based on the injected scenario clock. Cancellation is unavailable after dispatch. Receipt separately captures good and damaged quantities per shipment batch; missing units use close-exception with mandatory reason. Inventory displays physical, reserved, quarantined, expired, usable and in-transit as distinct quantities; in-transit is not on-hand. Costs use INR and SIMULATED provenance. Full definitions: `IMPLEMENTATION_CONTRACT.md`.

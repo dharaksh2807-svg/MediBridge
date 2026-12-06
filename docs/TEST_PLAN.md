@@ -1,5 +1,7 @@
 # MediBridge — Test Plan
 
+> Phase 0D: `IMPLEMENTATION_CONTRACT.md` is binding where earlier draft text conflicts. Phase 0C.3 verification was skipped by owner choice; see `PHASE_1_READINESS.md`.
+
 ## 1. Testing objectives
 
 Verify deterministic calculations, inventory integrity, permission enforcement, valid workflow transitions, API contracts and browser usability. All test data must be synthetic.
@@ -127,3 +129,15 @@ Use actual package scripts defined by the scaffold. Expected categories:
 - migration status command appropriate to configured Prisma version.
 
 Do not report a command as passed unless it was executed and exited successfully.
+
+
+## 8. Phase 0C.2 mandatory acceptance tests
+Add these cases to the existing suite. They are required acceptance criteria; no tests are claimed to have run during this documentation-only phase.
+
+- **AUTH:** Multi-role permission union remains facility-membership constrained; PLATFORM_ADMIN global; donor summaries do not expose raw batch/ledger/quarantine/audit details; out-of-scope authenticated = 403; unauthenticated = 401; PO creator cannot self-approve; PO receipt requires facility inventory authority.
+- **LEDGER:** batchId required; four signed deltas; reject negative resulting buckets and reserved + quarantined + expired > physical; expiry releases reservations and clears quarantine before expiring; WRITE_OFF only from expired/quarantined; consumption + ConsumptionRecord atomic.
+- **IDEMPOTENCY:** one multi-batch request can write multiple ledger rows with one request key; exact retry has no duplicate effects; same key/different request hash returns 409.
+- **TRANSFER:** concurrent approvals cannot oversubscribe; stable lock order; approval immediately reserves; dispatch uses reserved allocations only; fixed scenarioAsOf controls reservation expiry; expired dispatch returns 422; cancellation releases reservation once and is blocked after dispatch.
+- **RECEIPT:** partial good/damaged receipt; damaged units increase physical and quarantined equally; batch expiry mismatch returns 409; close-exception records discrepancy and removes it from confirmed inbound; good + damaged + discrepancy never exceeds dispatched.
+- **REDISTRIBUTION:** donor insufficient-data fallback reason; arrival-time recipient need; already-stocked-out rescue; ADU <= 0 skips shelf-life demand cap; missing shelf-life policy requires review; cold-chain hard constraints; vehicle capacity cap; urgency tier precedes weighted score.
+- **CONFIG:** UUID schema; pooled runtime/direct migration URLs; INR minor-unit calculations; fixed scenarioAsOf deterministic seeds.

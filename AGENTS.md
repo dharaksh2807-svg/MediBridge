@@ -63,3 +63,7 @@ Report task ID, branch/worktree, files created/modified, tests and exact results
 
 ## Documentation source of truth
 The approved documents in `docs/` are authoritative. If an inconsistency is found, stop and propose a correction rather than silently inventing a new rule.
+
+
+## Phase 0C.2 approved contract (binding)
+Read `docs/IMPLEMENTATION_CONTRACT.md` before any implementation. It is the binding resolution of approved Phase 0A/0B conflicts. Canonical roles are PLATFORM_ADMIN, FACILITY_MANAGER, INVENTORY_OFFICER, LOGISTICS_COORDINATOR, PROCUREMENT_OFFICER and AUDITOR. Use UUID IDs; Neon pooled URL for runtime and direct URL for migrations; INR simulated costs; fixed injected `scenarioAsOf` clock. Follow the contract's inventory bucket deltas, IdempotencyRecord, transaction locking, transfer lifecycle, receipt/discrepancy, permissions, redistribution and error rules. Do not revive the removed InboundSupply model or single-column unique ledger idempotency key. Phase 0C.3 independent verification was explicitly skipped by the owner; Phase 0D freeze authorizes Phase 1 under the binding contract.

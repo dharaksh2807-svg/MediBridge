@@ -1,73 +1,159 @@
-# Phase 0C — Proposed implementation contract
+# MediBridge — Approved Implementation Contract
 
-**Status: proposed, not approved or implementation-ready.** This document indexes existing Phase 0A contracts and reconciles UI claims where supported; it does not add endpoints, DTOs, entities, role grants or state transitions. Conflicts and decisions are in `PHASE_0C_AUDIT.md`. Owner approval and updates to source contracts are required before implementing affected behavior. Paths below are relative to `/api/v1`; database names are logical entities, not implemented tables. Display labels are not API enum values.
+**Status:** Binding Phase 1 baseline; Phase 0D frozen. Phase 0C.3 independent verification skipped by owner.
+**Authority:** Project-owner approval in the conversation dated 2026-12-06, based on `docs/PHASE_0C1_FINAL_REVIEW.md`.
+**Scope:** Binding implementation contract for Phase 1. This document supersedes conflicting draft statements in Phase 0A/0B documents. Phase 0D authorizes Phase 1 implementation; see `PHASE_1_READINESS.md`.
 
-## Proposed canonical RBAC model
+## 1. Canonical identity and access control
 
-Use the six roles in `PROJECT_SPEC.md` §3: platform admin (A), facility manager (M), inventory officer (I), logistics coordinator (L), procurement officer (P), read-only auditor (R). Users may hold multiple roles and active facility memberships. There is no approved automatic mapping for Phase 0B's regional coordinator or facility pharmacist. All grants below describe the existing stated role purpose; `?` means the sources do not specify an enforceable grant. This is a decision matrix, not authorization to implement undefined permissions. No blanket network access follows from a UI screen.
+### 1.1 Canonical roles
+Use exactly these role codes across Prisma, Auth.js, API guards, UI and seeds:
+- `PLATFORM_ADMIN`
+- `FACILITY_MANAGER`
+- `INVENTORY_OFFICER`
+- `LOGISTICS_COORDINATOR`
+- `PROCUREMENT_OFFICER`
+- `AUDITOR`
 
-| Operation | A | M | I | L | P | R |
-|---|---|---|---|---|---|---|
-| Facility/catalogue create or edit | Yes | No stated grant | No stated grant | No stated grant | No stated grant | No |
-| Scoped facility inventory and intelligence read | Yes | Scoped | Scoped | Scoped logistics | ? | Permitted scoped records |
-| Inventory receipt, consumption, adjustment, quarantine | ? | ? | Scoped | ? | ? | No |
-| Request transfer | ? | Scoped | ? | ? | ? | No |
-| Approve transfer, excluding own request | ? | Delegated scope | No stated grant | ? | ? | No |
-| Dispatch / record receipt | ? | ? | ? | Scoped operations | ? | No |
-| Procurement proposal / submit | ? | ? | ? | ? | Stated purpose | No |
-| Purchase order approval | ? | ? | ? | ? | ? | No |
-| Audit events read | Yes | ? | ? | ? | ? | Scoped |
-| User/configuration management | Stated purpose | No stated grant | No stated grant | No stated grant | No stated grant | No |
-| Run simulation / recalculate / explanations | ? | ? | ? | ? | ? | No mutation grant |
+A user may hold multiple roles. Effective permissions are the union of role permissions, constrained to the user's active `FacilityMembership` facility IDs. `PLATFORM_ADMIN` has platform-wide scope. Auditor permissions remain read-only; combining AUDITOR with a write role does not remove the write role, but audit access itself never grants mutation rights.
 
-A question mark covers missing scope, endpoint permission or separation-of-duties policy. Admin access is not an exemption from self-approval restrictions. Authenticated identity and facility scope must be checked server-side on every protected operation. The exact policy for read access, global roles, both sides of a transfer, rejection, cancellation, procurement approval, recalculation and audit export remains open (C01).
+### 1.2 Visibility tiers
+- Authenticated users may read the medicine catalogue, active facility directory metadata and aggregated/eligible donor-candidate summaries returned by redistribution/logistics APIs.
+- Facility-scoped operational details (raw inventory, batches, ledger, quarantine notes, internal audit events) require active membership in that facility or `PLATFORM_ADMIN`.
+- Network candidate summaries must not disclose another facility's raw ledger, manual adjustments, quarantine notes or internal audit details.
+- Authenticated out-of-scope requests return `403 FORBIDDEN`; unauthenticated requests return `401 UNAUTHENTICATED`.
+- Add `GET /api/v1/facilities/:facilityId/ledger`.
 
-## Screen, entity and API alignment
+### 1.3 Transfer authority
+- Propose/submit: `FACILITY_MANAGER` or `INVENTORY_OFFICER` scoped to donor or recipient facility; or platform admin.
+- Approve/reject: `FACILITY_MANAGER` scoped to the donor facility, or platform admin; approver must differ from requester (`actorUserId !== requestedBy`).
+- Dispatch: `LOGISTICS_COORDINATOR`, `FACILITY_MANAGER` or `INVENTORY_OFFICER` scoped to donor facility; or platform admin.
+- Receive: `INVENTORY_OFFICER`, `FACILITY_MANAGER` or `LOGISTICS_COORDINATOR` scoped to recipient facility; or platform admin.
+- Purchase orders: `PROCUREMENT_OFFICER` creates/submits; approval requires a target-facility `FACILITY_MANAGER`, platform admin, or a different procurement officer (`approverId !== createdBy`); receipt into batch inventory requires target-facility `INVENTORY_OFFICER`, `FACILITY_MANAGER` or platform admin.
+- All permissions are checked server-side for every route/action. Hiding a UI control is not authorization.
 
-The following lists documented building blocks, not guarantees that their response contains every UI field. Items marked **gap** need approved design or deferral. `GET`/`POST` paths are as specified in `API_CONTRACTS.md`; no endpoint is implied for a gap.
+## 2. Inventory accounting and ledger
 
-| Screen | Existing logical entities | Documented API or boundary | Gaps |
-|---|---|---|---|
-| S-00A login | User, Role, UserRole, FacilityMembership | Auth.js session; provider unspecified | Provider, credentials and account lifecycle. |
-| S-00B onboarding | User, FacilityMembership | No profile/preferences API | Acknowledgement and default scope persistence. |
-| S-01 dashboard | Facility, MedicineBatch, Recommendation, Transfer, AuditEvent | GET `/intelligence/stockout`, GET `/intelligence/expiry`, GET `/transfers`, GET `/audit-events` | Aggregation, dashboard KPI definitions, audit scope and trend series. |
-| S-02 emergency | Recommendation, RecommendationCandidate, Facility, Medicine | GET `/intelligence/emergency`; POST `/redistribution/recommendations`; POST `/explanations` | Emergency response shape, score factors, escalation, explanation by emergency context. |
-| S-03 facilities | Facility | GET/POST `/facilities`; GET/PATCH `/facilities/:id` | Organization entity/CRUD, health summaries, deletion. |
-| S-04 facility detail | Facility, MedicineBatch, ConsumptionRecord, Transfer | GET `/facilities/:id`; GET `/facilities/:facilityId/inventory`; GET `/facilities/:facilityId/medicines/:medicineId/batches`; GET `/facilities/:facilityId/medicines/:medicineId/consumption`; GET `/transfers` | Facility-wide batch list, ledger history and forecast series response. |
-| S-05 medicines | Medicine | GET/POST `/medicines`; GET/PATCH `/medicines/:id` | Network distribution summary, delete. |
-| S-06 inventory | MedicineBatch, InventoryLedgerEntry | GET `/facilities/:facilityId/inventory`; POST `/inventory/receipts`, `/inventory/consumption`, `/inventory/adjustments` | Ledger query, facility-wide batch list, ledger display. |
-| S-07 batch | MedicineBatch, InventoryLedgerEntry | GET `/batches/:batchId`; POST `/batches/:batchId/quarantine`, `/batches/:batchId/release-quarantine`, `/inventory/adjustments` | Batch ledger history and genealogy. |
-| S-08 stockout | ConsumptionRecord, StockPolicy | GET `/intelligence/stockout`; GET `/intelligence/stockout/:facilityId/:medicineId`; POST `/intelligence/recalculate` | Forecast series and explanation context are not fully specified. |
-| S-09 expiry | MedicineBatch, StockPolicy | GET `/intelligence/expiry`; POST `/batches/:batchId/quarantine` | Response shape, exposure allocation and timezone policy. |
-| S-10 redistribution | Recommendation, RecommendationCandidate, MedicineBatch | POST/GET `/redistribution/recommendations`; GET `/redistribution/recommendations/:id`; POST `/redistribution/recommendations/:id/refresh`; POST `/explanations`; POST `/transfers` | Objective selector, network optimization, quantity override policy, complete score/weights and chart data. |
-| S-11 map | Facility, RouteCache, Transfer, RecommendationCandidate | GET `/facilities`; GET `/transfers`; GET `/redistribution/recommendations`; POST `/logistics/route-estimates` | Network snapshot, geometry in RouteDTO, route layers, tile provider. |
-| S-12 transport | Facility, RecommendationCandidate, RouteCache | POST `/logistics/route-estimates`, `/logistics/transport-estimates`, `/logistics/cost-estimates` | Multi-option orchestration, vehicle profile shape, geometry and selected-route persistence. |
-| S-13 transfer list | Transfer, TransferEvent | GET `/transfers`; POST `/transfers/:id/approve`, `/transfers/:id/reject` | Counts, exact filters, action authorization. |
-| S-13B transfer creation | Transfer, TransferLineBatch, MedicineBatch | GET `/facilities/:facilityId/medicines/:medicineId/batches`; POST `/logistics/route-estimates`, `/logistics/transport-estimates`, `/logistics/cost-estimates`, `/transfers`, `/transfers/:id/submit` | Allocation at approval, route/cost snapshot and proposal priority inputs. |
-| S-14 transfer detail | Transfer, TransferLineBatch, TransferEvent, InventoryLedgerEntry | GET `/transfers/:id`; POST `/transfers/:id/approve`, `/reject`, `/dispatch`, `/receive`, `/cancel` | Transit action, state mapping, exception settlement, batch receipt conditions and permissions. |
-| S-15 procurement | Supplier, PurchaseOrder, PurchaseOrderLine, InboundSupply | GET `/procurement/recommendations`; POST `/procurement/recommendations/generate`; POST `/purchase-orders`, `/purchase-orders/:id/submit`, `/approve`, `/receive`; GET `/purchase-orders/:id` | Requisition entity/status, list, bulk consolidation, supplier lookup and roles. |
-| S-16 assistant | DecisionExplanation, Recommendation, Transfer | POST `/explanations` with recommendationId or transferId | Streaming, chat/session history, other contexts and citation contract. |
-| S-17 simulator | SimulationRun | POST `/simulations`; GET `/simulations/:id` | Input/output schemas, list/delete saved runs, presets and metric definitions. |
-| S-18 analytics/audit | AuditEvent, Transfer, ConsumptionRecord | GET `/audit-events` | Analytics aggregations, CSV/export, forecast accuracy and counterfactual metric definitions. |
-| S-19 admin | User, Role, UserRole, FacilityMembership, StockPolicy | Facility/medicine writes as above | User/role/config CRUD, provider health, seed reset API and associated permissions. |
-| S-20 notifications | No notification entity specified | None | Notification storage, querying, read state, actions and permissions. |
-| S-ERR error pages | None required | Shared API error shape | Disclosure policy for 403 vs 404. |
+### 2.1 Batch quantity buckets
+`MedicineBatch` stores integer non-negative:
+- `physicalQuantity`
+- `reservedQuantity`
+- `quarantinedQuantity`
+- `expiredQuantity`
 
-## Safe baseline pending decisions
+`reservedQuantity`, `quarantinedQuantity` and `expiredQuantity` are disjoint subsets of physical quantity. Enforce:
+`reserved + quarantined + expired <= physical`.
+`usableAvailableQuantity = max(0, physical - reserved - quarantined - expired)`.
+In-transit is calculated from transfer shipment lines; it is not part of either facility's batch physical quantity.
 
-- Preserve physical and blocked bucket definitions and append-only ledger; no unapproved stock mutation or arbitrary state change. Approval checks requester separation, stock and reservations transactionally. Dedicated API operations are listed in `API_CONTRACTS.md`, but their complete transition table is not yet established.
-- ETA is preparation + loading/handling + travel + receiving; deadline is predicted stockout minus safety buffer. Missing required values yield UNKNOWN. Cost is configured fixed + road-distance + handling + special handling + cold-chain, with currency-safe arithmetic. Haversine is straight-line only; routing data and fallbacks carry provenance.
-- Emergency scores use configured factors, not AI-derived criticality. Forecast and expiry are estimates with coverage, clock and assumptions. Recommendation quantities are server-calculated and subject to hard constraints. AI only explains structured facts; simulation cannot mutate inventory.
-- UI details without supporting contracts are design proposals, not implemented features. Existing DTOs are incomplete in places; use no invented fields to make screens appear complete.
+### 2.2 Ledger representation
+`InventoryLedgerEntry.batchId` is non-nullable. Every entry contains signed integer deltas `physicalDelta`, `reservedDelta`, `quarantinedDelta`, `expiredDelta` (default zero), plus event type, actor, timestamp, reason, source reference and correlation/idempotency metadata. Append-only; corrections use compensating entries. Database checks and a domain validator enforce resulting bucket values and the subset invariant.
 
-## Phase 1 readiness checklist
+- `RECEIPT`: physical +Q.
+- `CONSUMPTION`: physical -Q; corresponding `ConsumptionRecord` is written in the same transaction.
+- `RESERVE`: reserved +Q.
+- `RELEASE_RESERVATION`: reserved -Q.
+- `QUARANTINE`: quarantined +Q only after ensuring the quantity is not reserved; release reservation first if required.
+- `RELEASE_QUARANTINE`: quarantined -Q.
+- `EXPIRE`: in one transaction release linked reservations first; clear any overlapping quarantine before moving remaining non-expired physical stock into expired bucket. Never violate the subset invariant.
+- `WRITE_OFF`: physical -Q and decrement the corresponding expired or quarantined bucket by Q. Do not use WRITE_OFF to silently remove usable stock; use reasoned `ADJUSTMENT_OUT`.
+- `DISPATCH`: physical -Q and reserved -Q; transfer in-transit increases by shipment record.
+- `TRANSFER_RECEIPT`: recipient physical + accepted good Q; damaged Q enters physical and quarantined together, so it is not usable.
 
-- [ ] Owner approves C01–C06 and C16–C18: permission matrix, state machine, reservation allocation, ledger and idempotency, receipt/discrepancy and cancellation.
-- [ ] Owner approves forecast boundary, inbound eligibility, facility timezone, expiry and shelf-life policies; cost, priority and ranking configuration and null handling (C07–C14, C19, C22).
-- [ ] Codex lead documents approved shared schema, DTOs, endpoint payloads, role/scope policy and acceptance criteria; all affected 0A/0B claims are reconciled.
-- [ ] Agree five-day vertical slice, deferrals, staff, credentials and environment; decide ID format, Auth.js provider, clock and reset policy.
-- [ ] Define reproducible synthetic fixtures and expected values; add tests in the appropriate implementation phase for the audit coverage gaps.
-- [ ] Provision Neon and deployment configuration securely; select versions and migration approach.
-- [ ] Review and approve the reconciled documentation before starting dependent implementation.
+Expiry is a calendar `DATE` interpreted using the facility's local date/timezone. A batch with `expiryDate < asOfFacilityDate` or quality status other than `RELEASED` has zero usable availability.
 
-**Phase 1 readiness: blocked.** Critical contradictions and approval decisions remain; no application behavior has been tested.
+### 2.3 Consumption atomicity
+A consumption request that allocates across multiple batches writes all ledger rows and its `ConsumptionRecord` in one database transaction. Failure rolls back all writes.
+
+## 3. Idempotency
+
+Add `IdempotencyRecord` with primary key `key` and fields `action`, `entityType`, `entityId`, `requestHash`, `createdAt`. Insert/check it at the start of every stock/state-changing mutation transaction. Exact same key + action + request hash returns the current operation/entity result without reapplying effects; same key with different action or payload returns `409 IDEMPOTENCY_CONFLICT`.
+
+`InventoryLedgerEntry.idempotencyKey` and `TransferEvent.idempotencyKey` are indexed correlation fields, not globally unique columns. A single request may legitimately produce multiple batch ledger rows sharing one request key.
+
+## 4. Transfer lifecycle and transactional rules
+
+Canonical lifecycle:
+`PROPOSED -> PENDING_APPROVAL -> RESERVED -> DISPATCHED -> IN_TRANSIT -> PARTIALLY_RECEIVED -> COMPLETED`.
+Other terminal/exception states: `REJECTED`, `CANCELLED`, `EXCEPTION`. Do not use a separate `APPROVED` state: approval and reservation are one atomic transition.
+
+### 4.1 Atomic approval/reservation
+`POST /api/v1/transfers/:id/approve` performs `PENDING_APPROVAL -> RESERVED` in one Prisma transaction:
+1. Check idempotency.
+2. Lock Transfer row.
+3. Lock all eligible donor MedicineBatch rows in stable `ORDER BY id ASC` order using PostgreSQL `SELECT ... FOR UPDATE` via `tx.$queryRaw`.
+4. Re-read balances; validate donor safety stock, quality, expiry, shelf-life, approved quantity (`0 < approvedQuantity <= proposedQuantity)) and FEFO eligibility.
+5. Create `TransferLineBatch` allocations, increment reserved bucket, append ledger, transfer and audit events.
+6. Commit all changes together; concurrent oversubscription returns `409 INSUFFICIENT_STOCK` or `409 CONCURRENT_MODIFICATION`.
+Prisma ORM reads alone do not provide row locks. Dispatch consumes only reserved `TransferLineBatch` allocations; no ad-hoc dispatch allocations are accepted.
+
+### 4.2 Reservation expiry
+`reservationExpiresAt = min(requiredBy, approvedAt + 48h)` when requiredBy exists, otherwise `approvedAt + 48h`. Compare using injected `clock.now()`; demo and tests use fixed `scenarioAsOf`, never raw wall-clock `new Date()`. No cron daemon is required. Dispatch after expiry returns `422 RESERVATION_EXPIRED` until an authorised donor facility manager/platform admin extends the reservation or cancels/releases it explicitly.
+
+### 4.3 Cancellation
+Cancellation is allowed only before dispatch: `PROPOSED`, `PENDING_APPROVAL`, `RESERVED`. Post-dispatch cancellation returns `422 INVALID_STATE_TRANSITION`; resolve transit losses through exception workflow. A RESERVED cancellation locks batches in stable order, verifies reserved balances cover allocations, decrements reservations and appends `RELEASE_RESERVATION` ledger rows atomically. Mandatory reason and TransferEvent/AuditEvent are required. RESERVED cancellation requires donor/recipient facility manager or platform admin.
+
+### 4.4 Receipt and exceptions
+Each `TransferLineBatch` records `batchNumberSnapshot`, `batchExpirySnapshot`, nullable `recipientBatchId`, `allocatedQuantity`, `dispatchedQuantity`, `receivedGoodQuantity`, `receivedDamagedQuantity`, and `discrepancyQuantity` (receipt/discrepancy fields default zero). Enforce:
+`receivedGood + receivedDamaged + discrepancy <= dispatched`.
+
+`POST /api/v1/transfers/:id/receive` accepts per line `{ transferLineBatchId, goodQuantity, damagedQuantity }`. Recipient batch identity is `(facilityId, medicineId, batchNumber)`; if an existing batch has a different expiry date from the shipment snapshot, abort with `409 BATCH_EXPIRY_MISMATCH`. Good units increase recipient physical; damaged units increase recipient physical and quarantined together. Complete only when all dispatched quantities are accounted for as good or damaged receipt; otherwise remain partially received.
+
+`POST /api/v1/transfers/:id/close-exception` requires an authorised facility manager, logistics coordinator or platform admin and a mandatory reason. It records the remaining unreceived quantity as discrepancy, closes in-transit quantity for that amount, and writes transfer and audit events. Do not silently convert missing units into recipient stock.
+
+## 5. Inbound supply source of truth
+
+Remove `InboundSupply`. Use one shared `getConfirmedInboundRemaining(facilityId, medicineId)` helper:
+- Transfers in `RESERVED`, `DISPATCHED`, `IN_TRANSIT`, `PARTIALLY_RECEIVED`: remaining = `max(0, (dispatchedQuantity ?? approvedQuantity) - receivedGoodQuantity - receivedDamagedQuantity - discrepancyQuantity)`.
+- Purchase order lines for POs in `APPROVED` or `ORDERED`: remaining = `max(0, quantityOrdered - quantityReceived)`.
+- Exclude proposed/pending/rejected/cancelled/exception transfers and draft/submitted POs.
+Inbound is projected supply only; never add it to physical on-hand.
+
+## 6. Redistribution, expiry and logistics
+
+- Daily stock projection uses FEFO-sorted quantity/expiry buckets; expire a bucket when `expiryDay < projectionDay`.
+- Donor transferable quantity protects projection-based safety stock over configurable `donorReviewPeriodDays` (default 7). If donor consumption is insufficient, fallback to `donorUsableAvailable - donorSafetyStock` and emit `DONOR_DEMAND_DATA_LIMITED`.
+- Recipient need is evaluated at expected arrival: `max(0, recipientTargetStock - projectedStockAt(expectedArrivalAt))`.
+- If recipient usable stock is zero, emit `ALREADY_STOCKED_OUT`; do not reject every donor solely as LATE—rank feasible donors by minimum ETA. If predicted stockout date is null, deadline feasibility is ON_TIME only when all required inputs are otherwise present.
+- If recipient ADU > 0, cap per-batch quantity by `min(batchUsableQty, floor(remainingShelfLifeDaysAtArrival * recipientADU))`. If ADU <= 0, skip this demand-based cap and emit `RECIPIENT_DEMAND_UNKNOWN`.
+- If `StockPolicy.minRemainingShelfLifeDays` is null, emit `SHELF_LIFE_POLICY_MISSING` and require human review; never invent a clinical default.
+- Add `StockPolicy.minRemainingShelfLifeDays`, `deliverySafetyBufferMinutes`, `serviceDependencyScore`; add `TransportPricingProfile` and `SupplierMedicine`.
+- Cold-chain support and `maxColdChainTransitMinutes` are hard feasibility constraints for cold-chain medicines. Derive cold-chain surcharge server-side from medicine storage requirements. Cap trip quantity at `maxUnitsPerTrip` and emit `CAPPED_BY_VEHICLE_CAPACITY`; do not reject an otherwise valid donor merely because a single trip is smaller than need.
+- Emergency ordering is lexicographic by urgency tier (`CRITICAL_IMMINENT`, `HIGH`, `MODERATE`, `LOW`) then clamped weighted score [0,1] as tie-breaker.
+- If delivered quantity <= 0, `costPerUnitMinor = null`.
+
+## 7. Purchase orders and currency
+
+Persist money as integer minor units and ISO currency code. Demo currency is `INR`; all rate cards and cost outputs are labelled `SIMULATED` unless a real provider quote is explicitly integrated. Supplier medicine compatibility is represented by `SupplierMedicine`; transport prices by `TransportPricingProfile`. No market price is invented or presented as verified.
+
+## 8. Database connection and identifiers
+
+Use UUID primary keys consistently (`@default(uuid())`). Neon pooled connection URL is used for application runtime; direct connection URL is used for Prisma migrations. Never commit credentials. Prisma major version and Auth.js credential hashing details are verified during Phase 1 setup (INV-02 remains a Phase 1 task).
+
+## 9. Clock and deterministic demo
+
+All time-dependent domain rules accept an injected clock. Seed/demo configuration defines a fixed ISO `scenarioAsOf` and uses it for expiry, reservation TTL, forecasts, transport deadlines and reproducible tests. Store timestamps in UTC; compare medicine expiry using facility-local calendar date. Resetting demo data must restore the same seed state.
+
+## 10. API additions and exact error semantics
+
+- `GET /api/v1/facilities/:facilityId/ledger`: facility-scoped only.
+- `POST /api/v1/transfers/:id/close-exception`: mandatory reason and discrepancy quantities.
+- `POST /api/v1/transfers/:id/approve`: atomic reserve; returns status RESERVED.
+- `POST /api/v1/transfers/:id/receive`: per-line good/damaged quantities.
+- `POST /api/v1/transfers/:id/dispatch`: uses reserved allocations only.
+- `POST /api/v1/transfers/:id/cancel`: pre-dispatch only.
+- `422 RESERVATION_EXPIRED`, `409 BATCH_EXPIRY_MISMATCH`, `409 IDEMPOTENCY_CONFLICT`, `409 INSUFFICIENT_STOCK`, `422 INVALID_STATE_TRANSITION`, `403 FORBIDDEN`, `401 UNAUTHENTICATED`.
+
+Every mutation response follows the shared `ApiSuccess<T>` / `ApiError` envelope; an exact idempotent retry returns the original operation's current resource representation without repeating effects.
+
+## 11. Multi-facility allocation
+
+Keep each `Transfer` one donor-to-one recipient. A need may be split across sequential transfers; recalculate remaining need after each transfer reaches RESERVED. Show proposed-but-not-yet-confirmed quantity as informational `openProposedQuantity` only; do not count it as confirmed inbound. Donor contention is resolved by urgency tier ordering and atomic row locking, not an LP solver.
+
+## 12. Required implementation tests
+
+At minimum test: permission union constrained by memberships; network candidate summary vs raw ledger denial; PO separation of duties; all bucket invariants; partial quarantine expiry; write-off source bucket; atomic consumption + consumption record; multi-batch idempotency; exact retry and mismatched key; concurrent reservation; reservation expiry using fixed demo clock; cancellation release; partial good/damaged receipt; batch expiry mismatch; close-exception; inbound remaining excludes discrepancies; donor insufficient-data fallback; recipient ADU <= 0; missing shelf-life policy; cold-chain constraints; vehicle cap; urgency tier ordering; INR integer-minor-unit costs.
+
+## 13. Phase 0C.2 approval record
+
+Project owner explicitly approved DEC-01 through DEC-12 using the modified rules in `PHASE_0C1_FINAL_REVIEW.md`, UUID IDs, Neon pooled runtime/direct migrations, INR demo currency and fixed `scenarioAsOf`. INV-02, INV-03 and INV-04 are deferred to their implementation phases. This contract records that approval; it does not claim tests or application code have been executed.
