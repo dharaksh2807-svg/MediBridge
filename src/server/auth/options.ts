@@ -18,7 +18,10 @@ export const authOptions: NextAuthOptions = {
         password: { label: "Password", type: "password" },
       },
       async authorize(input) {
-        const parsed = credentialsSchema.safeParse(input);
+        const parsed = credentialsSchema.safeParse({
+          email: input?.email,
+          password: input?.password,
+        });
         if (!parsed.success) return null;
         const user = await getDb().user.findUnique({
           where: { email: parsed.data.email },
