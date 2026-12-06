@@ -1,8 +1,8 @@
 # MediBridge — Project Progress
 
-**Current phase:** Phase 1A — foundation implemented; Neon verification blocked
-**Status:** Phase 0 remains complete. Phase 1A local checks pass; database connectivity, migration, seed and positive login are not verified.
-**Last updated:** 2026-12-06
+**Current phase:** Phase 1 — integrated and frozen on `main` (GO)
+**Status:** Phases 1A, 1B, and 1C integrated into `main` (`ea62720`). All 75 unit, fixture, database, and HTTP tests pass with 0 skipped; additive Neon seed (10 facilities, 30 medicines, 273 batches, 0 mismatches) and final Chrome browser verification passed. Ready for Phase 2 handoff.
+**Last updated:** 2026-12-07
 
 ## 1. Status summary
 
@@ -124,3 +124,13 @@ Recovered `codex/phase-1a` at `43b652aba05b4bcbe164f4e3570a0f7bd7ae1845`, initia
 | `npm exec -- prisma migrate status` | FAIL, exit 1; normal resolver path blocked |
 
 No source fix was needed for these checks. Authentication positive sign-in, migration application, database schema consistency, seed/retry reconciliation and the three database integration tests remain unverified. Phase 1A does not yet satisfy acceptance criteria. Next: owner corrects local DNS and confirms intended synthetic demo branch; Codex reruns connectivity/status, applies existing approved migration non-destructively, seeds, verifies all three integration tests and positive Auth.js sign-in, then records completion. Preserve all existing handoff boundaries.
+
+## 9. Phase 1 integration & final acceptance — 2026-12-07
+
+**GO — Phase 1 integrated on `main` (`ea62720`) and frozen.** See [PHASE_1_FINAL_ACCEPTANCE.md](PHASE_1_FINAL_ACCEPTANCE.md) for the complete audit record.
+
+- Synchronized `main` (`ad2309d` + `origin/main` `b2ff3bb` → `60887b9`), preserving `docs/PHASE_0C_AUDIT.md`.
+- Merged `codex/phase-1a` (`ac2d627` → `8a36678`), `antigravity/ui-shell` (`e63af1c` → `6fc1247`), and `gemini/data` (`e431ec3` → `ea62720`) cleanly with zero code conflicts.
+- `npm run db:validate`, `npm run lint`, `npm run typecheck`, `npm run build`, and `npm test` (8 files, **75/75 passed, 0 skipped** with `TEST_DATABASE_URL` and `TEST_AUTH_BASE_URL`) all passed.
+- Executed non-destructive additive seed (`npm run db:seed` twice: `APPLIED_ADDITIVE` then `ALREADY_APPLIED`): 10 facilities, 30 medicines, 13 users, 273 batches, 7,492 consumption records, 7,538 ledger rows, **0 mismatches**.
+- Verified all 6 canonical roles + multi-facility `manager.af`, 401/403 API scope, invalid password rejection, sign-out, and Phase 1B `DashboardShell` in Chrome. Independent Gemini Neon review was not separately run in this session.
