@@ -221,3 +221,17 @@ For the prototype:
 - Run migrations as a controlled deployment step.
 - Seed demo data only in an explicitly designated demo/development environment.
 - No production patient data.
+
+
+## 10. Approved Phase 0C.2 architecture contract
+The following rules supersede conflicting draft statements above. The complete normative contract is `IMPLEMENTATION_CONTRACT.md`.
+
+- IDs are UUID. Runtime uses Neon pooled URL; Prisma migration uses direct URL.
+- Canonical roles: PLATFORM_ADMIN, FACILITY_MANAGER, INVENTORY_OFFICER, LOGISTICS_COORDINATOR, PROCUREMENT_OFFICER, AUDITOR. Role permissions are unioned within active facility memberships; platform admin is global. Network donor summaries are aggregated; raw ledgers and facility operational detail are facility-scoped.
+- Inventory ledger rows require batchId and four signed integer bucket deltas. Buckets are disjoint subsets of physical; enforce nonnegative values and reserved + quarantined + expired <= physical. Consumption ledger and ConsumptionRecord are one transaction.
+- Use IdempotencyRecord for request-level idempotency. Ledger/event key fields are non-unique correlation indexes because one request can write multiple batch rows.
+- Transfer approval and reservation are one atomic PENDING_APPROVAL -> RESERVED transaction. Lock Transfer then MedicineBatch rows in stable ID order using PostgreSQL FOR UPDATE. Dispatch uses reserved TransferLineBatch allocations only.
+- Reservation expiry uses injected clock/scenarioAsOf; no cron daemon. Cancellation is pre-dispatch only. Receipt stores good/damaged/discrepancy separately and supports close-exception.
+- Remove InboundSupply; derive confirmed inbound from eligible TransferLineBatch and PurchaseOrderLine records via one helper.
+- Redistribution uses expiry-aware daily FEFO projection, donor safety stock, recipient need at ETA, hard cold-chain limits, trip capacity caps and urgency-tier-first ordering.
+- Money uses integer minor units, INR demo currency, and SIMULATED provenance. No application code was implemented in Phase 0C.2.
