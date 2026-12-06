@@ -1,9 +1,9 @@
 # MediBridge — Complete Application Screen Map & Architecture
 
-**Status:** Phase 0B Draft — Pending Phase 0A Contract Reconciliation
+**Status:** Phase 0B draft; Phase 0C audit found critical unresolved decisions. See `PHASE_0C_AUDIT.md` and `IMPLEMENTATION_CONTRACT.md`.
 **Scope:** Complete Navigation Tree, Page Hierarchy, Screen-by-Screen Architecture (all 12 required attributes), RBAC Permission Matrix, Modal/Drawer Inventory, User Journeys, Complete Transfer Lifecycle Coverage, and Implementation Order
 **Target Stack:** Next.js App Router, TypeScript, PostgreSQL (Neon) + Prisma, Auth.js, Tailwind CSS, shadcn/ui, Recharts, Leaflet
-**Architectural Grounding:** MediBridge Global Project Context & Feature Scope. **Dependency Notice:** Phase 0A documentation (`docs/PROJECT_SPEC.md`, `docs/ARCHITECTURE.md`, database schema, and API specification) was not present in this workspace. No database table names or API endpoint paths have been fabricated; all data and API dependencies are specified by logical capability and tagged `[Pending Phase 0A Contract]` for strict reconciliation once Phase 0A files are available.
+**Architectural Grounding:** MediBridge project context. Phase 0A documents are now present; the screen-to-entity and API mapping and explicit gaps are in `IMPLEMENTATION_CONTRACT.md`. The screen details below are design proposals, not verified implementations.
 
 ## 1. Complete Navigation Tree & Page Hierarchy
 
@@ -38,7 +38,7 @@ Public authentication routes live under `app/(auth)/`. All authenticated operati
 
 ## 2. Role-to-Screen Permission Matrix
 
-Roles are enforced server-side via Auth.js and reflected visually in navigation and action controls. *(Exact role enum identifiers to be verified against Phase 0A.)*
+**Historical Phase 0B proposal:** this matrix conflicts with Phase 0A and is not an approved permission policy. See the provisional six-role matrix and open decisions in `IMPLEMENTATION_CONTRACT.md` and finding C01. Enforce approved permissions server-side.
 
 | Screen ID & Route | System Admin | Regional Supply Coordinator | Facility Pharmacist | Logistics Officer | Read-Only Auditor | 
 | ----- | ----- | ----- | ----- | ----- | ----- | 
@@ -84,7 +84,7 @@ Every screen below defines all 12 required architectural attributes: **Screen ID
 
 * **Required Data:** Auth session state, configured identity providers.
 
-* **API Dependencies:** `[Pending Phase 0A Contract: Auth.js session & sign-in handler]`.
+* **API Dependencies:** See this screen’s documented endpoints, entities and explicit gaps in `IMPLEMENTATION_CONTRACT.md` § Screen, entity and API alignment.
 
 * **Important States:** Loading submit button, invalid credentials error, suspended account error, session-expired notice.
 
@@ -104,7 +104,7 @@ Every screen below defines all 12 required architectural attributes: **Screen ID
 
 * **Required Data:** Authenticated user profile, assigned role, accessible facilities/organizations.
 
-* **API Dependencies:** `[Pending Phase 0A Contract: User profile & preferences update]`.
+* **API Dependencies:** See this screen’s documented endpoints, entities and explicit gaps in `IMPLEMENTATION_CONTRACT.md` § Screen, entity and API alignment.
 
 * **Important States:** Loading profile, validation error if facility scope required but unset.
 
@@ -124,7 +124,7 @@ Every screen below defines all 12 required architectural attributes: **Screen ID
 
 * **Required Data:** Aggregated KPI counts, top urgent risks, network geo-nodes, active transfer counts, 14-day demand vs. supply series, expiry horizon buckets, recent audit events.
 
-* **API Dependencies:** `[Pending Phase 0A Contract: Dashboard summary aggregator, Forecast summary, Active transfers summary, Audit feed]`.
+* **API Dependencies:** See this screen’s documented endpoints, entities and explicit gaps in `IMPLEMENTATION_CONTRACT.md` § Screen, entity and API alignment.
 
 * **Important States:** Healthy/zero-risk empty state, per-widget skeleton loaders, isolated widget error fallback, OSRM simulated-fallback indicator.
 
@@ -144,7 +144,7 @@ Every screen below defines all 12 required architectural attributes: **Screen ID
 
 * **Required Data:** Priority-scored shortages, essentiality weights, hard delivery deadlines, top feasible donor routes/ETAs/costs, routing engine health status.
 
-* **API Dependencies:** `[Pending Phase 0A Contract: Emergency prioritization query, Feasibility/ETA evaluation, AI explanation service]`.
+* **API Dependencies:** See this screen’s documented endpoints, entities and explicit gaps in `IMPLEMENTATION_CONTRACT.md` § Screen, entity and API alignment.
 
 * **Important States:** Zero-emergencies emerald state, deadline-breach warning, OSRM simulated-fallback banner, loading skeletons.
 
@@ -164,7 +164,7 @@ Every screen below defines all 12 required architectural attributes: **Screen ID
 
 * **Required Data:** Organizations, facility registry (type, coordinates, cold-chain, capacity), aggregated risk/surplus counts per facility.
 
-* **API Dependencies:** `[Pending Phase 0A Contract: Organizations list/CRUD, Facilities list/CRUD with health metrics]`.
+* **API Dependencies:** See this screen’s documented endpoints, entities and explicit gaps in `IMPLEMENTATION_CONTRACT.md` § Screen, entity and API alignment.
 
 * **Important States:** Filtered empty state, unseeded Admin state, modal validation errors, loading skeletons.
 
@@ -184,7 +184,7 @@ Every screen below defines all 12 required architectural attributes: **Screen ID
 
 * **Required Data:** Facility profile, active batches, 90-day consumption & forecast series, inbound/outbound transfers, facility transaction ledger.
 
-* **API Dependencies:** `[Pending Phase 0A Contract: Facility detail, Facility batches, Consumption/forecast series, Facility transfers, Facility ledger]`.
+* **API Dependencies:** See this screen’s documented endpoints, entities and explicit gaps in `IMPLEMENTATION_CONTRACT.md` § Screen, entity and API alignment.
 
 * **Important States:** `404 Facility Not Found`, per-tab empty/loading/error states.
 
@@ -204,7 +204,7 @@ Every screen below defines all 12 required architectural attributes: **Screen ID
 
 * **Required Data:** Medicine catalogue records, storage/essentiality metadata, aggregated network stock & risk counts per medicine.
 
-* **API Dependencies:** `[Pending Phase 0A Contract: Medicine catalogue list/CRUD, Medicine network distribution query]`.
+* **API Dependencies:** See this screen’s documented endpoints, entities and explicit gaps in `IMPLEMENTATION_CONTRACT.md` § Screen, entity and API alignment.
 
 * **Important States:** Empty search state, duplicate-code validation error, loading skeletons.
 
@@ -224,7 +224,7 @@ Every screen below defines all 12 required architectural attributes: **Screen ID
 
 * **Required Data:** Batch stock records (on-hand, reserved, available, expiry, FEFO rank), immutable transaction ledger rows.
 
-* **API Dependencies:** `[Pending Phase 0A Contract: Batch inventory query, Transaction ledger query, Create ledger transaction mutation]`.
+* **API Dependencies:** See this screen’s documented endpoints, entities and explicit gaps in `IMPLEMENTATION_CONTRACT.md` § Screen, entity and API alignment.
 
 * **Important States:** Non-negative stock validation error, reservation-conflict error, empty filter state, loading skeletons.
 
@@ -244,7 +244,7 @@ Every screen below defines all 12 required architectural attributes: **Screen ID
 
 * **Required Data:** Batch metadata, FEFO rank, active transfer reservations, batch ledger history.
 
-* **API Dependencies:** `[Pending Phase 0A Contract: Batch detail, Batch ledger history, Quarantine/adjust batch mutation]`.
+* **API Dependencies:** See this screen’s documented endpoints, entities and explicit gaps in `IMPLEMENTATION_CONTRACT.md` § Screen, entity and API alignment.
 
 * **Important States:** `404 Batch Not Found`, `403 Restricted Facility`, depleted/expired read-only banner.
 
@@ -264,7 +264,7 @@ Every screen below defines all 12 required architectural attributes: **Screen ID
 
 * **Required Data:** Deterministic demand forecasts, current available stock, safety stock thresholds, projected stockout dates, delivery deadlines, 30-day actual consumption.
 
-* **API Dependencies:** `[Pending Phase 0A Contract: Stockout risk list, Deterministic forecast detail/recalc, AI explanation service]`.
+* **API Dependencies:** See this screen’s documented endpoints, entities and explicit gaps in `IMPLEMENTATION_CONTRACT.md` § Screen, entity and API alignment.
 
 * **Important States:** Insufficient history (`< 7d`) fallback warning, zero-stockout healthy state, loading skeletons.
 
@@ -284,7 +284,7 @@ Every screen below defines all 12 required architectural attributes: **Screen ID
 
 * **Required Data:** Expiring batches, forecasted local consumption before expiry, projected waste units, FEFO violation flags.
 
-* **API Dependencies:** `[Pending Phase 0A Contract: Expiry intelligence & waste-risk query, Batch quarantine mutation]`.
+* **API Dependencies:** See this screen’s documented endpoints, entities and explicit gaps in `IMPLEMENTATION_CONTRACT.md` § Screen, entity and API alignment.
 
 * **Important States:** Missing consumption history fallback (raw countdown only), empty window state, loading skeletons.
 
@@ -304,7 +304,7 @@ Every screen below defines all 12 required architectural attributes: **Screen ID
 
 * **Required Data:** Deterministic redistribution recommendations, donor/recipient before/after cover, FEFO batches, route distance/ETA/cost, feasibility flags.
 
-* **API Dependencies:** `[Pending Phase 0A Contract: Redistribution optimization run/list, AI explanation service, Create transfer mutation]`.
+* **API Dependencies:** See this screen’s documented endpoints, entities and explicit gaps in `IMPLEMENTATION_CONTRACT.md` § Screen, entity and API alignment.
 
 * **Important States:** Stale-ledger conflict alert, no-feasible-match empty state (links to Procurement), OSRM fallback badge, loading overlay.
 
@@ -324,7 +324,7 @@ Every screen below defines all 12 required architectural attributes: **Screen ID
 
 * **Required Data:** Facility coordinates & worst risk tier, active/recommended route polylines, distance/ETA/cost summaries, OSRM health state.
 
-* **API Dependencies:** `[Pending Phase 0A Contract: Geo-network snapshot, Point-to-point route evaluation]`.
+* **API Dependencies:** See this screen’s documented endpoints, entities and explicit gaps in `IMPLEMENTATION_CONTRACT.md` § Screen, entity and API alignment.
 
 * **Important States:** Tile-load failure schematic fallback, OSRM simulated-fallback dashed route indicator, empty filter toast, loading canvas.
 
@@ -344,7 +344,7 @@ Every screen below defines all 12 required architectural attributes: **Screen ID
 
 * **Required Data:** Candidate donor routes, Haversine & OSRM road distances, transit times, handling buffers, delivery deadline, itemized cost components.
 
-* **API Dependencies:** `[Pending Phase 0A Contract: Multi-route ETA & transport cost comparison query]`.
+* **API Dependencies:** See this screen’s documented endpoints, entities and explicit gaps in `IMPLEMENTATION_CONTRACT.md` § Screen, entity and API alignment.
 
 * **Important States:** Unselected query empty state, deadline-breach warning, cold-chain vehicle mismatch block, OSRM fallback banner.
 
@@ -364,7 +364,7 @@ Every screen below defines all 12 required architectural attributes: **Screen ID
 
 * **Required Data:** Paginated transfer records, lifecycle counts, SLA status, donor/recipient/medicine summaries.
 
-* **API Dependencies:** `[Pending Phase 0A Contract: Transfers list & status counts, Approve/Reject transfer mutations]`.
+* **API Dependencies:** See this screen’s documented endpoints, entities and explicit gaps in `IMPLEMENTATION_CONTRACT.md` § Screen, entity and API alignment.
 
 * **Important States:** Per-tab empty states, concurrency conflict error, loading skeletons.
 
@@ -384,7 +384,7 @@ Every screen below defines all 12 required architectural attributes: **Screen ID
 
 * **Required Data:** Accessible facilities, available unreserved FEFO batches, deterministic route/ETA/cost preview, cold-chain requirements.
 
-* **API Dependencies:** `[Pending Phase 0A Contract: Available donor batches query, Route/ETA/cost preview, Create transfer request mutation]`.
+* **API Dependencies:** See this screen’s documented endpoints, entities and explicit gaps in `IMPLEMENTATION_CONTRACT.md` § Screen, entity and API alignment.
 
 * **Important States:** Pre-populated from URL query params, donor safety-floor warning, cold-chain mismatch block, server validation errors.
 
@@ -404,7 +404,7 @@ Every screen below defines all 12 required architectural attributes: **Screen ID
 
 * **Required Data:** Full transfer record, batch manifest, route geometry & ETA, SLA deadline, audit event history, optional linked AI explanation snapshot.
 
-* **API Dependencies:** `[Pending Phase 0A Contract: Transfer detail, Approve/Reject/Dispatch/Transit/Receive/Cancel state-transition mutations]`.
+* **API Dependencies:** See this screen’s documented endpoints, entities and explicit gaps in `IMPLEMENTATION_CONTRACT.md` § Screen, entity and API alignment.
 
 * **Important States:** `404 Transfer Not Found`, invalid state-transition error, partial-receipt discrepancy form state, OSRM fallback map indicator.
 
@@ -424,7 +424,7 @@ Every screen below defines all 12 required architectural attributes: **Screen ID
 
 * **Required Data:** Uncovered deficits, deterministic order quantities, supplier lead times, estimated unit/total costs, requisition records.
 
-* **API Dependencies:** `[Pending Phase 0A Contract: Procurement recommendations query, Requisition CRUD & status update]`.
+* **API Dependencies:** See this screen’s documented endpoints, entities and explicit gaps in `IMPLEMENTATION_CONTRACT.md` § Screen, entity and API alignment.
 
 * **Important States:** Zero-procurement-needed healthy state, quantity validation errors, loading skeletons.
 
@@ -444,7 +444,7 @@ Every screen below defines all 12 required architectural attributes: **Screen ID
 
 * **Required Data:** Grounded deterministic context snapshot for selected entity, conversation history.
 
-* **API Dependencies:** `[Pending Phase 0A Contract: Grounded AI explanation streaming endpoint, Context snapshot fetcher]`.
+* **API Dependencies:** See this screen’s documented endpoints, entities and explicit gaps in `IMPLEMENTATION_CONTRACT.md` § Screen, entity and API alignment.
 
 * **Important States:** Streaming skeleton, LLM-unavailable graceful degradation banner (linking to raw deterministic panels), starter-prompt empty state.
 
@@ -464,7 +464,7 @@ Every screen below defines all 12 required architectural attributes: **Screen ID
 
 * **Required Data:** Live baseline snapshot, simulation parameters, deterministic simulated deltas, saved scenario snapshots.
 
-* **API Dependencies:** `[Pending Phase 0A Contract: Stateless deterministic scenario simulation runner, Saved scenarios CRUD]`.
+* **API Dependencies:** See this screen’s documented endpoints, entities and explicit gaps in `IMPLEMENTATION_CONTRACT.md` § Screen, entity and API alignment.
 
 * **Important States:** Initial baseline-only prompt, simulation running overlay, parameter bounds validation, timeout retry.
 
@@ -484,7 +484,7 @@ Every screen below defines all 12 required architectural attributes: **Screen ID
 
 * **Required Data:** Aggregated historical KPIs, forecast-vs-actual accuracy series, immutable audit log entries.
 
-* **API Dependencies:** `[Pending Phase 0A Contract: Analytics aggregation queries, Immutable audit log query & CSV export]`.
+* **API Dependencies:** See this screen’s documented endpoints, entities and explicit gaps in `IMPLEMENTATION_CONTRACT.md` § Screen, entity and API alignment.
 
 * **Important States:** Empty date-range state, partial chart error isolation, `403` export guard, loading skeletons.
 
@@ -504,7 +504,7 @@ Every screen below defines all 12 required architectural attributes: **Screen ID
 
 * **Required Data:** User roster, role definitions, platform threshold config, routing adapter health, synthetic seed counts.
 
-* **API Dependencies:** `[Pending Phase 0A Contract: Admin users/roles CRUD, Platform config CRUD, OSRM health check, Synthetic seed reset]`.
+* **API Dependencies:** See this screen’s documented endpoints, entities and explicit gaps in `IMPLEMENTATION_CONTRACT.md` § Screen, entity and API alignment.
 
 * **Important States:** Unsaved-changes dirty bar, cross-field threshold validation errors, OSRM test timeout with fallback confirmation, typed-confirmation reset modal.
 
@@ -524,7 +524,7 @@ Every screen below defines all 12 required architectural attributes: **Screen ID
 
 * **Required Data:** User-scoped notification stream, unread counts by category.
 
-* **API Dependencies:** `[Pending Phase 0A Contract: Notifications list, Mark read / Mark all read mutations]`.
+* **API Dependencies:** See this screen’s documented endpoints, entities and explicit gaps in `IMPLEMENTATION_CONTRACT.md` § Screen, entity and API alignment.
 
 * **Important States:** All-caught-up empty state, loading skeletons, retry banner.
 
@@ -552,9 +552,9 @@ Every screen below defines all 12 required architectural attributes: **Screen ID
 
 ## 5. End-to-End User Journeys & Transfer Lifecycle Coverage
 
-### Complete Transfer Lifecycle (Zero-Gap Verification)
+### Proposed Transfer Lifecycle (contracts incomplete)
 
-Every stage from detection to ledger reconciliation maps to a dedicated, role-gated screen or modal:
+The following is a proposed user journey; transition, permission and receipt gaps are documented in `PHASE_0C_AUDIT.md` (C01–C06, C16–C18):
 
 1. **Detection & Prioritization:** `S-01` Dashboard / `S-02` Emergency Intelligence / `S-08` Stockout Intelligence / `S-09` Expiry Intelligence.
 

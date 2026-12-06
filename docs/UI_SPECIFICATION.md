@@ -1,9 +1,9 @@
 # MediBridge — UI/UX Architecture & Implementation Specification
 
-**Status:** Phase 0B Draft — Pending Phase 0A Contract Reconciliation
+**Status:** Phase 0B draft; see `PHASE_0C_AUDIT.md` and `IMPLEMENTATION_CONTRACT.md` for unresolved conflicts, existing contracts and unsupported UI proposals.
 **Scope:** Complete Enterprise Healthcare Design System, Four Intelligence Dimensions, Shell Architecture, Screen-by-Screen UI/UX Specification, and Accessibility Standards
 **Target Stack:** Next.js App Router, TypeScript, Tailwind CSS, shadcn/ui, Recharts, Leaflet, Auth.js (RBAC)
-**Architectural Grounding:** MediBridge Global Project Context & Feature Scope. **Dependency Notice:** Phase 0A documentation (`docs/PROJECT_SPEC.md`, `docs/ARCHITECTURE.md`, database schema, and API specification) was not present in this workspace during authoring. No database entities or API endpoints have been invented; all data/API references are marked for reconciliation against Phase 0A once available.
+**Architectural Grounding:** MediBridge project context. Phase 0A is now available; screen capabilities below remain proposals where the Phase 0C screen mapping identifies missing contracts or unresolved conflicts.
 
 ---
 
