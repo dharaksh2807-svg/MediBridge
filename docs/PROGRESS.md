@@ -48,3 +48,10 @@ Update status only with evidence:
 - deployment URL and smoke-test record.
 
 Do not mark a module complete merely because source files exist.
+
+
+## 5. Phase 0C.2 status
+
+**Owner approval:** DEC-01 through DEC-12 approved using the modified rules in `PHASE_0C1_FINAL_REVIEW.md`; INV-01 (UUID, pooled runtime/direct migrations) and INV-05 (INR, fixed scenarioAsOf) approved. INV-02 deferred to Phase 1; INV-03/04 deferred to logistics.
+
+**Phase 0C.2:** Approved decisions incorporated into `IMPLEMENTATION_CONTRACT.md` and binding addenda across Phase 0A/0B documentation on branch `phase-0c2-contract-alignment`. Documentation-only; no application code, migrations, tests, typecheck or build were executed. Pending Phase 0C.3 independent verification and Phase 0D documentation freeze/merge. Phase 1 is not yet authorized.

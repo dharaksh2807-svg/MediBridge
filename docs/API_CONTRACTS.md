@@ -224,3 +224,24 @@ type ProcurementRecommendationDTO = {
   }
 }
 ```
+
+
+## 7. Approved Phase 0C.2 API contract amendments (binding)
+These amendments supersede conflicting endpoint/status/DTO statements above. Full transaction semantics are in `IMPLEMENTATION_CONTRACT.md`.
+
+### Authorization
+Canonical roles are PLATFORM_ADMIN, FACILITY_MANAGER, INVENTORY_OFFICER, LOGISTICS_COORDINATOR, PROCUREMENT_OFFICER, AUDITOR. Enforce facility scope server-side. Network donor candidate summaries are readable by authenticated roles but raw ledger/audit/batch details require facility membership or PLATFORM_ADMIN. Return 401 when unauthenticated and 403 when authenticated but unauthorized/out-of-scope. Add `GET /api/v1/facilities/:facilityId/ledger`.
+
+### Mutation idempotency
+Every stock/state mutation requires an Idempotency-Key (or documented body key) recorded in IdempotencyRecord with action/entity/requestHash. Exact retry returns current resource without reapplying; same key with different action/payload returns `409 IDEMPOTENCY_CONFLICT`. A single request may create multiple ledger rows; ledger idempotency key is not unique.
+
+### Transfer amendments
+- `POST /api/v1/transfers/:id/approve`: atomically locks Transfer and donor batches in stable ID order, validates eligibility and reserves FEFO allocations; transition PENDING_APPROVAL -> RESERVED. No intermediate APPROVED state.
+- `POST /api/v1/transfers/:id/dispatch`: dispatches only previously reserved TransferLineBatch allocations; reject expired reservation with `422 RESERVATION_EXPIRED` based on injected clock.
+- `POST /api/v1/transfers/:id/cancel`: pre-dispatch only; mandatory reason; atomically releases reservations. Post-dispatch cancellation returns `422 INVALID_STATE_TRANSITION`.
+- `POST /api/v1/transfers/:id/receive`: per-line `{ transferLineBatchId, goodQuantity, damagedQuantity }`; damaged stock enters quarantine. Recipient batch expiry mismatch returns `409 BATCH_EXPIRY_MISMATCH`.
+- Add `POST /api/v1/transfers/:id/close-exception`: mandatory reason; records remaining missing quantity as discrepancy and resolves corresponding in-transit balance.
+- TransferLineBatch accounting enforces good + damaged + discrepancy <= dispatched. Inbound helper subtracts all three accounted quantities.
+
+### Procurement separation
+PROCUREMENT_OFFICER creates/submits purchase orders. Approval requires a different authorised approver (target FACILITY_MANAGER, PLATFORM_ADMIN or different PROCUREMENT_OFFICER); receipt into inventory requires target-facility INVENTORY_OFFICER/FACILITY_MANAGER or PLATFORM_ADMIN.

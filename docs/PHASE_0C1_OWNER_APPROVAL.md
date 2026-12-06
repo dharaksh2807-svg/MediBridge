@@ -42,3 +42,7 @@ Reply in chat with one of the following:
 * **Selective Approval:** List any specific Decision ID you want modified or rejected (e.g., *"Approve all except DEC-08: change default TTL to 24h"*).
 
 Once you sign off, Phase 0C.2 will update the authoritative Phase 0A and Phase 0B documents cleanly before Phase 1 scaffolding begins.
+
+
+## 4. Owner sign-off recorded — 2026-12-06
+**Status: APPROVED.** The project owner approved DEC-01 through DEC-12 using the exact modified final rules in `PHASE_0C1_FINAL_REVIEW.md`. INV-01 approved: UUID primary keys, Neon pooled runtime connection and direct migration connection. INV-05 approved: INR demo currency and fixed scenarioAsOf clock. INV-02 deferred to Phase 1; INV-03 and INV-04 deferred to logistics implementation. This approval authorizes Phase 0C.2 documentation updates only; it does not authorize application implementation. See `IMPLEMENTATION_CONTRACT.md` for the consolidated binding contract.

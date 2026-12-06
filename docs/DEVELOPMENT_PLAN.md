@@ -123,3 +123,11 @@ Must-have: inventory ledger, forecasting baseline, expiry/FEFO, donor eligibilit
 Should-have: procurement workflow, map, scenario simulation, AI narrative explanation.
 
 Defer if time is short: live traffic, live vehicle tracking, advanced optimisation, external hospital integrations, elaborate admin, extensive analytics, real AI dependency.
+
+
+## 8. Phase 0C.2 approved implementation baseline
+Phase 0C.2 has incorporated the owner-approved decisions into `IMPLEMENTATION_CONTRACT.md`. Phase 1 may start only after Phase 0C.3 independent verification and Phase 0D documentation freeze pass.
+
+Phase 1 setup must use UUID IDs, Neon pooled runtime URL and direct migration URL, INR simulated rate cards, and a fixed injected scenarioAsOf. Prisma schema must include IdempotencyRecord, required batch-level four-delta ledger, StockPolicy extensions, TransportPricingProfile, SupplierMedicine and expanded TransferLineBatch; it must not include InboundSupply. Implement canonical six-role RBAC and transaction rules from the contract before dependent workflows.
+
+INV-02 (Auth.js credential hashing/demo login) is resolved during Phase 1. INV-03 routing provider choice and INV-04 tile policy are resolved during logistics implementation. These are explicitly deferred, not Phase 0 blockers.
