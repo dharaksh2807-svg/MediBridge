@@ -61,3 +61,22 @@
 13. Decide whether to include optional Gemini API integration or template-only explanations.
 14. Define forecast window, alpha and data sufficiency threshold in configuration.
 15. Confirm demo clock and seed reset approach.
+
+
+## 7. Phase 0C.2 owner-approved decisions
+**Status:** DEC-01 through DEC-12 approved by the project owner using the exact modified rules in `docs/PHASE_0C1_FINAL_REVIEW.md`. This section and `docs/IMPLEMENTATION_CONTRACT.md` supersede earlier open/draft alternatives.
+
+- DEC-01: canonical six roles; permission union constrained by facility memberships.
+- DEC-02: network summary vs facility-scoped operational visibility; procurement separation of duties; 401/403 distinction.
+- DEC-03: donor-scoped approval with requester/approver separation; donor-scoped dispatch; recipient-scoped receipt.
+- DEC-04: required batch ledger and four signed bucket deltas; disjoint bucket invariant; atomic consumption; expiry/write-off semantics.
+- DEC-05: remove InboundSupply; derive confirmed inbound from eligible transfer and PO lines.
+- DEC-06: request-level IdempotencyRecord; non-unique ledger/event correlation keys.
+- DEC-07: atomic PENDING_APPROVAL -> RESERVED using stable-order PostgreSQL row locks; dispatch reserved allocations only.
+- DEC-08: 48-hour/requiredBy reservation expiry using injected clock; no cron daemon.
+- DEC-09: good/damaged/discrepancy receipt accounting, expiry mismatch guard and close-exception endpoint.
+- DEC-10: pre-dispatch-only cancellation with atomic reservation release and mandatory reason.
+- DEC-11: one donor/recipient per Transfer; sequential split fulfillment; no LP solver.
+- DEC-12: expiry-aware FEFO projection, donor safety fallback, arrival-time need, shelf-life warnings, cold-chain hard constraints, capacity cap and urgency-tier-first ordering.
+
+INV-01 approved: UUID IDs; Neon pooled runtime and direct migration URLs. INV-05 approved: INR and fixed scenarioAsOf. INV-02 deferred to Phase 1; INV-03 and INV-04 deferred to logistics implementation. No remaining Phase 0C.1 owner approvals are open.
