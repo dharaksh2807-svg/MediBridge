@@ -12,7 +12,7 @@ vi.mock("@/server/db/client", () => ({
 }));
 vi.mock("@/components/sign-out-button", () => ({ SignOutButton: () => null }));
 vi.mock("next/navigation", () => ({ redirect: mocks.redirect }));
-import Dashboard from "@/app/dashboard/page";
+import Dashboard from "@/app/(dashboard)/dashboard/page";
 beforeEach(() => vi.resetAllMocks());
 describe("dashboard authorised scope", () => {
   it("shows assigned facility names using the current principal scope", async () => {
