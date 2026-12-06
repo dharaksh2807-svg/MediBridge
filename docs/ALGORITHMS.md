@@ -1,5 +1,7 @@
 # MediBridge — Deterministic Algorithms and Business Rules
 
+> Phase 0D: `IMPLEMENTATION_CONTRACT.md` is binding where earlier draft text conflicts. Phase 0C.3 verification was skipped by owner choice; see `PHASE_1_READINESS.md`.
+
 All algorithms in this document are baselines for a hackathon prototype, not clinically validated models. Implement them as pure TypeScript functions with explicit inputs, outputs, assumptions and unit tests.
 
 ## 1. Inventory calculations
@@ -206,3 +208,17 @@ Simulation must clone a serialisable snapshot of relevant state and apply hypoth
 - Partial receipt.
 - Duplicate dispatch/receipt idempotency.
 - Simulation leaves production balances unchanged.
+
+
+## 12. Approved Phase 0C.2 algorithm amendments (binding)
+These rules supersede conflicting draft formulas above. See `IMPLEMENTATION_CONTRACT.md` for full edge-case definitions.
+
+1. **Inventory:** `usableAvailable = max(0, physical - reserved - quarantined - expired)`; blocked buckets are disjoint subsets. In-transit is derived separately from shipment lines.
+2. **Expiry:** Compare batch DATE to facility-local as-of date. Expired or non-RELEASED batches have zero usable quantity. Daily projection depletes FEFO buckets and expires a bucket when `expiryDay < projectionDay`.
+3. **Donor safety:** Transferable quantity is bounded by minimum projected donor stock over configurable donor review horizon minus safety stock (default review horizon 7 days). If donor demand data is INSUFFICIENT, fallback to current usable stock minus safety stock and emit DONOR_DEMAND_DATA_LIMITED.
+4. **Recipient need:** Evaluate projected need at expected arrival, not recommendation creation time.
+5. **Stockout rescue:** If recipient usable stock is zero, emit ALREADY_STOCKED_OUT and rank feasible donors by ETA rather than rejecting all as LATE. Null stockout date is not an invented deadline.
+6. **Shelf-life cap:** If recipient ADU > 0, cap each batch to floor(remaining shelf-life days at arrival × recipient ADU). If ADU <= 0, skip that demand-based cap and emit RECIPIENT_DEMAND_UNKNOWN. Null minimum shelf-life policy emits SHELF_LIFE_POLICY_MISSING and requires human review; never invent a clinical default.
+7. **Transport constraints:** Cold-chain compatibility and max cold-chain transit minutes are hard constraints. Derive cold-chain surcharge server-side from medicine storage requirements. Cap per-trip quantity at maxUnitsPerTrip with CAPPED_BY_VEHICLE_CAPACITY. Cost per unit is null when delivered quantity <= 0.
+8. **Emergency order:** Sort by urgency tier (CRITICAL_IMMINENT, HIGH, MODERATE, LOW) first; clamped weighted score [0,1] is only a tie-breaker.
+9. **Money and clock:** Persist integer minor units with INR demo currency. All time-sensitive calculations accept injected clock; demo/test use fixed scenarioAsOf.

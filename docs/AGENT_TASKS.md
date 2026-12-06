@@ -1,5 +1,7 @@
 # MediBridge — Agent Task Ownership and Coordination
 
+> Phase 0D: `IMPLEMENTATION_CONTRACT.md` is binding where earlier draft text conflicts. Phase 0C.3 verification was skipped by owner choice; see `PHASE_1_READINESS.md`.
+
 ## 1. Global rules
 
 1. Read `AGENTS.md` and relevant docs before coding.
@@ -99,3 +101,7 @@ Next recommended task:
 7. Record decision and commit in `docs/PROGRESS.md`.
 
 Never run parallel merges into the same target branch.
+
+
+## 6. Phase 0C.2 approved contract ownership
+`docs/IMPLEMENTATION_CONTRACT.md` is binding for all agents. Codex lead owns schema, IdempotencyRecord, DTO/API contracts, RBAC, ledger services, transfer transaction/state machine and integration. Gemini Hydrogen implements only assigned pure domain functions after consuming the contract. Antigravity consumes the canonical six role codes and updated screen/action matrix; it must not use legacy role labels. Gemini Neon independently verifies acceptance cases in `TEST_PLAN.md`. No agent may reintroduce InboundSupply, a separate APPROVED transfer state, unique per-ledger-row idempotency key, or client-side authoritative calculations.
