@@ -1,8 +1,8 @@
 # MediBridge — Approved Implementation Contract
 
-**Status:** Phase 0C.2 — approved owner decisions incorporated; pending independent verification  
-**Authority:** Project-owner approval in the conversation dated 2026-12-06, based on `docs/PHASE_0C1_FINAL_REVIEW.md`.  
-**Scope:** Binding implementation contract for Phase 1. This document supersedes conflicting draft statements in Phase 0A/0B documents. It does not authorize application implementation during Phase 0C.2.
+**Status:** Binding Phase 1 baseline; Phase 0D frozen. Phase 0C.3 independent verification skipped by owner.
+**Authority:** Project-owner approval in the conversation dated 2026-12-06, based on `docs/PHASE_0C1_FINAL_REVIEW.md`.
+**Scope:** Binding implementation contract for Phase 1. This document supersedes conflicting draft statements in Phase 0A/0B documents. Phase 0D authorizes Phase 1 implementation; see `PHASE_1_READINESS.md`.
 
 ## 1. Canonical identity and access control
 

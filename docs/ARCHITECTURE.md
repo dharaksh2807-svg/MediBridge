@@ -1,5 +1,7 @@
 # MediBridge — Architecture
 
+> Phase 0D: `IMPLEMENTATION_CONTRACT.md` is binding where earlier draft text conflicts. Phase 0C.3 verification was skipped by owner choice; see `PHASE_1_READINESS.md`.
+
 ## 1. Architectural style
 
 Use a **modular monolith**: one Next.js App Router application, one PostgreSQL database, one Prisma data-access layer and clearly separated domain modules. Domain calculation modules are pure TypeScript where practical. No microservices or message broker are required for the prototype.

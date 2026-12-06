@@ -1,5 +1,7 @@
 # MediBridge — Complete Application Screen Map & Architecture
 
+> Phase 0D: `IMPLEMENTATION_CONTRACT.md` is binding where earlier draft text conflicts. Phase 0C.3 verification was skipped by owner choice; see `PHASE_1_READINESS.md`.
+
 **Status:** Phase 0B Draft — Pending Phase 0A Contract Reconciliation
 **Scope:** Complete Navigation Tree, Page Hierarchy, Screen-by-Screen Architecture (all 12 required attributes), RBAC Permission Matrix, Modal/Drawer Inventory, User Journeys, Complete Transfer Lifecycle Coverage, and Implementation Order
 **Target Stack:** Next.js App Router, TypeScript, PostgreSQL (Neon) + Prisma, Auth.js, Tailwind CSS, shadcn/ui, Recharts, Leaflet

@@ -1,5 +1,7 @@
 # MediBridge — Deterministic Algorithms and Business Rules
 
+> Phase 0D: `IMPLEMENTATION_CONTRACT.md` is binding where earlier draft text conflicts. Phase 0C.3 verification was skipped by owner choice; see `PHASE_1_READINESS.md`.
+
 All algorithms in this document are baselines for a hackathon prototype, not clinically validated models. Implement them as pure TypeScript functions with explicit inputs, outputs, assumptions and unit tests.
 
 ## 1. Inventory calculations

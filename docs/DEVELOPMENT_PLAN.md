@@ -126,8 +126,12 @@ Defer if time is short: live traffic, live vehicle tracking, advanced optimisati
 
 
 ## 8. Phase 0C.2 approved implementation baseline
-Phase 0C.2 has incorporated the owner-approved decisions into `IMPLEMENTATION_CONTRACT.md`. Phase 1 may start only after Phase 0C.3 independent verification and Phase 0D documentation freeze pass.
+Phase 0C.2 has incorporated the owner-approved decisions into `IMPLEMENTATION_CONTRACT.md`. Phase 0C.3 independent verification was explicitly skipped by the owner; Phase 0D freeze authorizes Phase 1. See `PHASE_1_READINESS.md`.
 
 Phase 1 setup must use UUID IDs, Neon pooled runtime URL and direct migration URL, INR simulated rate cards, and a fixed injected scenarioAsOf. Prisma schema must include IdempotencyRecord, required batch-level four-delta ledger, StockPolicy extensions, TransportPricingProfile, SupplierMedicine and expanded TransferLineBatch; it must not include InboundSupply. Implement canonical six-role RBAC and transaction rules from the contract before dependent workflows.
 
 INV-02 (Auth.js credential hashing/demo login) is resolved during Phase 1. INV-03 routing provider choice and INV-04 tile policy are resolved during logistics implementation. These are explicitly deferred, not Phase 0 blockers.
+
+
+## 9. Phase 0D freeze
+Phase 0A and 0B documentation and Phase 0C audit are complete. Owner approved DEC-01–DEC-12 with the modified final-review rules, INV-01 and INV-05. Phase 0C.2 corrections merged in PR #1; Phase 0C.3 independent verification was skipped by owner choice. Phase 0D freezes the binding implementation contract. INV-02 is deferred to Phase 1, INV-03 and INV-04 to logistics. See `PROGRESS.md` and `PHASE_1_READINESS.md`.

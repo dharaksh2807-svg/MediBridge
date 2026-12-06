@@ -1,5 +1,7 @@
 # MediBridge — Test Plan
 
+> Phase 0D: `IMPLEMENTATION_CONTRACT.md` is binding where earlier draft text conflicts. Phase 0C.3 verification was skipped by owner choice; see `PHASE_1_READINESS.md`.
+
 ## 1. Testing objectives
 
 Verify deterministic calculations, inventory integrity, permission enforcement, valid workflow transitions, API contracts and browser usability. All test data must be synthetic.

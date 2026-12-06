@@ -1,5 +1,7 @@
 # MediBridge — UI/UX Architecture & Implementation Specification
 
+> Phase 0D: `IMPLEMENTATION_CONTRACT.md` is binding where earlier draft text conflicts. Phase 0C.3 verification was skipped by owner choice; see `PHASE_1_READINESS.md`.
+
 **Status:** Phase 0B Draft — Pending Phase 0A Contract Reconciliation
 **Scope:** Complete Enterprise Healthcare Design System, Four Intelligence Dimensions, Shell Architecture, Screen-by-Screen UI/UX Specification, and Accessibility Standards
 **Target Stack:** Next.js App Router, TypeScript, Tailwind CSS, shadcn/ui, Recharts, Leaflet, Auth.js (RBAC)

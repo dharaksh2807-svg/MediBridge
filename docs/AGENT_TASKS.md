@@ -1,5 +1,7 @@
 # MediBridge — Agent Task Ownership and Coordination
 
+> Phase 0D: `IMPLEMENTATION_CONTRACT.md` is binding where earlier draft text conflicts. Phase 0C.3 verification was skipped by owner choice; see `PHASE_1_READINESS.md`.
+
 ## 1. Global rules
 
 1. Read `AGENTS.md` and relevant docs before coding.

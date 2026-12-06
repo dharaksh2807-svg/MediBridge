@@ -1,5 +1,7 @@
 # MediBridge — Deterministic Demonstration Scenario
 
+> Phase 0D: `IMPLEMENTATION_CONTRACT.md` is binding where earlier draft text conflicts. Phase 0C.3 verification was skipped by owner choice; see `PHASE_1_READINESS.md`.
+
 ## 1. Purpose
 
 Demonstrate prevention of a projected medicine stockout through batch-aware donor comparison, logistics evaluation and human-approved transfer. All names, coordinates, quantities, rates and events below are synthetic.
