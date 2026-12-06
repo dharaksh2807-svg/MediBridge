@@ -96,3 +96,31 @@ The owner supplied pooled/direct Neon URLs, but no local env file was found. The
 Phase 1A is **not complete** until Neon migration, seed, seeded authentication and database tests pass. INV-02's provider/hash design is implemented, with positive sign-in verification pending. INV-03/04 remain deferred. Phase 0C.3 independent verification remains SKIPPED.
 
 Exact next tasks and ownership are recorded in `PHASE_1A_FOUNDATION.md`: Codex DB verification first; Antigravity shell after integration; Hydrogen forecasting/FEFO after input/output contract freeze; Neon read-only foundation review; then Codex inventory transaction services. Shared schema/contracts/manifests remain single-writer files.
+
+
+## 8. Phase 1A resumed checkpoint verification
+
+Recovered `codex/phase-1a` at `43b652aba05b4bcbe164f4e3570a0f7bd7ae1845`, initially clean. No recreation, dependency changes or main merge. Existing Auth.js Credentials/JWT/scrypt implementation retained; no Neon Managed Better Auth introduced.
+
+### Neon connectivity
+
+- `.env` supplies both variables; values were not printed. `DATABASE_URL` has a pooled host, `DIRECT_URL` has its matching direct host. Runtime client reads DATABASE_URL; Prisma config reads DIRECT_URL.
+- System `dns.lookup` returns ENOTFOUND for both endpoints; configured `dns.resolve4` returns EREFUSED. Control domains resolve.
+- Public DNS-over-HTTPS returns successful answers for both endpoints. Direct resolution through a public resolver succeeds too.
+- A read-only diagnostic process used that resolver solely for the two supplied hosts without changing either connection string, application code, system settings or TLS hostname checks. Both PostgreSQL connections authenticated successfully and each reported zero public tables.
+- Standard `npm exec -- prisma migrate status` still fails, exit 1, with a schema engine error through the system resolver. Migration state cannot be verified through the normal path yet. No migration, reset, drop or seed writes were attempted in this resumed run.
+- The connection strings alone cannot prove the Neon project/production branch association. Owner must confirm the Connect panel's selected project/branch and correct local DNS. Public DNS success means the previous suggestion to replace hostnames is not established by evidence.
+
+### Regression rerun
+
+| Command | Actual outcome |
+|---|---|
+| `npm run db:validate` | PASS, exit 0 |
+| `npm run db:generate` | PASS, exit 0 |
+| `npm run typecheck` | PASS, exit 0 |
+| `npm run lint` | PASS, exit 0, no warnings |
+| `npm test` | PASS, exit 0: 33 passed, 3 database integration tests skipped |
+| `npm run build` | PASS, exit 0 |
+| `npm exec -- prisma migrate status` | FAIL, exit 1; normal resolver path blocked |
+
+No source fix was needed for these checks. Authentication positive sign-in, migration application, database schema consistency, seed/retry reconciliation and the three database integration tests remain unverified. Phase 1A does not yet satisfy acceptance criteria. Next: owner corrects local DNS and confirms intended synthetic demo branch; Codex reruns connectivity/status, applies existing approved migration non-destructively, seeds, verifies all three integration tests and positive Auth.js sign-in, then records completion. Preserve all existing handoff boundaries.
