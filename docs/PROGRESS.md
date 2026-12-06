@@ -1,0 +1,50 @@
+# MediBridge — Project Progress
+
+**Current phase:** 0A — Master architecture baseline  
+**Status:** Documentation drafted; not yet validated against the local repository or executed application.  
+**Last updated:** 2026-12-06
+
+## 1. Status summary
+
+| Area | Status | Notes |
+|---|---|---|
+| Product specification | Drafted | Requires human review |
+| Architecture | Drafted | Modular monolith |
+| Database logical schema | Drafted | Codex to translate to Prisma |
+| API contracts | Drafted | Validate against final Prisma schema |
+| Algorithms | Drafted | Baseline formulas and tests defined |
+| Development plan | Drafted | Five-day schedule |
+| Agent ownership | Drafted | Single-writer rules |
+| Test plan | Drafted | Scenario matrix |
+| Demo scenario | Drafted | Synthetic scenario |
+| Architecture decisions | Drafted | Open decisions listed |
+| Next.js scaffold | Not started | Phase 1 |
+| Prisma migrations | Not started | Phase 1 |
+| Authentication | Not started | Phase 1 |
+| UI implementation | Not started | Phase 1/2 |
+| Domain implementation | Not started | Phase 2/3 |
+| Deployment | Not started | Phase 6 |
+
+## 2. Current blockers / unresolved decisions
+
+See `DECISIONS.md` open decisions. In particular, finalise the inventory bucket/ledger representation, ID convention, Auth.js configuration, timezone/expiry policy and demo scenario clock before coding.
+
+## 3. Next steps
+
+1. Review all Phase 0A documents.
+2. Antigravity completes UI specification and screen map.
+3. Gemini Neon performs independent review of product rules, schema, formulas and edge cases.
+4. Codex incorporates accepted findings and freezes shared contracts.
+5. Human creates/configures Neon development database and secrets.
+6. Begin Phase 1 scaffold, Prisma schema, Auth.js and seed data.
+
+## 4. Evidence policy
+
+Update status only with evidence:
+- commit SHA;
+- command and exit result;
+- test output;
+- screenshot or browser result;
+- deployment URL and smoke-test record.
+
+Do not mark a module complete merely because source files exist.
