@@ -9,10 +9,13 @@ import { seedSyntheticDataset } from "../../scripts/seed/run";
 const connection = process.env.TEST_DATABASE_URL;
 const db = connection
   ? new PrismaClient({
-      adapter: new PrismaPg({
-        connectionString: connection,
-        connectionTimeoutMillis: 10000,
-      }),
+      adapter: new PrismaPg(
+        {
+          connectionString: connection,
+          connectionTimeoutMillis: 10000,
+        },
+        { schema: new URL(connection).searchParams.get("schema") ?? "public" },
+      ),
       log: [],
     })
   : null;
@@ -143,8 +146,9 @@ describe.skipIf(!db)("PostgreSQL migration integrity", () => {
         async (tx) => {
           const res = await seedSyntheticDataset(
             {
-              $transaction: (fn: (t: Prisma.TransactionClient) => Promise<unknown>) =>
-                fn(tx),
+              $transaction: (
+                fn: (t: Prisma.TransactionClient) => Promise<unknown>,
+              ) => fn(tx),
             } as never,
             {
               scenarioAsOf:
@@ -157,28 +161,29 @@ describe.skipIf(!db)("PostgreSQL migration integrity", () => {
           expect(["APPLIED", "APPLIED_ADDITIVE", "ALREADY_APPLIED"]).toContain(
             res.status,
           );
-          const [facilities, medicines, batches, ledgerSums] = await Promise.all([
-            tx.facility.count(),
-            tx.medicine.count(),
-            tx.medicineBatch.findMany({
-              select: {
-                id: true,
-                physicalQuantity: true,
-                reservedQuantity: true,
-                quarantinedQuantity: true,
-                expiredQuantity: true,
-              },
-            }),
-            tx.inventoryLedgerEntry.groupBy({
-              by: ["batchId"],
-              _sum: {
-                physicalDelta: true,
-                reservedDelta: true,
-                quarantinedDelta: true,
-                expiredDelta: true,
-              },
-            }),
-          ]);
+          const [facilities, medicines, batches, ledgerSums] =
+            await Promise.all([
+              tx.facility.count(),
+              tx.medicine.count(),
+              tx.medicineBatch.findMany({
+                select: {
+                  id: true,
+                  physicalQuantity: true,
+                  reservedQuantity: true,
+                  quarantinedQuantity: true,
+                  expiredQuantity: true,
+                },
+              }),
+              tx.inventoryLedgerEntry.groupBy({
+                by: ["batchId"],
+                _sum: {
+                  physicalDelta: true,
+                  reservedDelta: true,
+                  quarantinedDelta: true,
+                  expiredDelta: true,
+                },
+              }),
+            ]);
           expect(facilities).toBeGreaterThanOrEqual(10);
           expect(medicines).toBeGreaterThanOrEqual(30);
           const sumMap = new Map(ledgerSums.map((s) => [s.batchId, s._sum]));

@@ -247,3 +247,8 @@ Every stock/state mutation requires an Idempotency-Key (or documented body key) 
 
 ### Procurement separation
 PROCUREMENT_OFFICER creates/submits purchase orders. Approval requires a different authorised approver (target FACILITY_MANAGER, PLATFORM_ADMIN or different PROCUREMENT_OFFICER); receipt into inventory requires target-facility INVENTORY_OFFICER/FACILITY_MANAGER or PLATFORM_ADMIN.
+
+
+## 8. Phase 2A concrete backend contract
+
+Codex lead approves the additive contracts in [PHASE_2A_BACKEND.md](PHASE_2A_BACKEND.md) for the explicitly requested Phase 2A implementation. The existing baseline routes and DTO fields are preserved. Supplier CRUD, purchase-order listing, dashboard aggregation, daily consumption response shapes and all required mutation reason/idempotency fields are specified there and in `src/contracts/core.ts`. Facility DTO adds optional `timezone`; medicine DTO adds optional `active`, always returned by the backend. These additions do not authorize redistribution or forecast implementation.

@@ -13,6 +13,7 @@ export type FacilityDTO = {
   longitude: number | null;
   address: string | null;
   storageCapabilities: string[];
+  timezone?: string;
 };
 
 export type MedicineDTO = {
@@ -26,6 +27,7 @@ export type MedicineDTO = {
   category: string;
   criticality: "CRITICAL" | "HIGH" | "NORMAL" | "LOW";
   storageRequirements: string[];
+  active?: boolean;
 };
 
 export type InventoryPositionDTO = {

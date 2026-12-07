@@ -3,7 +3,8 @@ export const uuidSchema = z.uuid();
 export const quantitySchema = z.number().int().min(0).max(2147483647);
 export const positiveQuantitySchema = quantitySchema.positive();
 export const paginationSchema = z.object({
-  page: z.coerce.number().int().min(1).default(1),
+  // Keep the largest offset within PostgreSQL/Prisma's signed Int range at pageSize=100.
+  page: z.coerce.number().int().min(1).max(21474836).default(1),
   pageSize: z.coerce.number().int().min(1).max(100).default(25),
 });
 export type ApiSuccess<T> = { data: T; meta?: { requestId: string } };
