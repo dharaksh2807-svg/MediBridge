@@ -42,9 +42,7 @@ export type FeasibilityStatus =
   | "INELIGIBLE_RECIPIENT";
 
 export type CandidateFeasibilityStatus =
-  | "ELIGIBLE"
-  | "ELIGIBLE_REQUIRES_HUMAN_REVIEW"
-  | "REJECTED";
+  "ELIGIBLE" | "ELIGIBLE_REQUIRES_HUMAN_REVIEW" | "REJECTED";
 
 export type DeliveryFeasibilityStatus = TransportEstimateDTO["feasibility"]; // "ON_TIME" | "LATE" | "UNKNOWN"
 
@@ -80,6 +78,10 @@ export type RejectionReasonCode =
 
 export type ExplanationCodeId =
   | RejectionReasonCode
+  | "COLD_CHAIN_TRANSIT_UNVERIFIED"
+  | "STORAGE_CAPABILITY_UNVERIFIED"
+  | "HANDLING_CAPABILITY_UNVERIFIED"
+  | "OVERDUE_INBOUND_EXCLUDED"
   | "DONOR_ELIGIBLE"
   | "ALREADY_STOCKED_OUT"
   | "STOCKOUT_RESCUE_ETA_RANKING"
@@ -215,6 +217,10 @@ export interface RouteInput {
   readonly roadDistanceKm: number | null;
   readonly travelDurationMinutes: number | null;
   readonly source: RouteDTO["source"];
+  readonly originalSource?: Exclude<
+    RouteDTO["source"],
+    "CACHE" | "UNAVAILABLE"
+  > | null;
   readonly retrievedAt: ISODateTime | null;
 }
 

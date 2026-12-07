@@ -16,7 +16,10 @@ import type {
 } from "./types";
 
 export const DEFAULT_ROUTE_SUITABILITY_CONSTRAINTS: Required<
-  Pick<RouteSuitabilityConstraints, "maxDetourRatio" | "requireVerifiedRoadRoute">
+  Pick<
+    RouteSuitabilityConstraints,
+    "maxDetourRatio" | "requireVerifiedRoadRoute"
+  >
 > = {
   maxDetourRatio: 2.2,
   requireVerifiedRoadRoute: false,
@@ -60,6 +63,7 @@ export function evaluateRouteSuitability(
 
   let hasHardFailure = false;
   let hasWarning = false;
+  let hasUnknownColdChain = false;
 
   // 1. Max road distance constraint
   if (
@@ -107,26 +111,39 @@ export function evaluateRouteSuitability(
     }
   }
 
-  // 3. Cold-chain transit limit (hard feasibility constraint per IMPLEMENTATION_CONTRACT.md §6)
-  if (
-    constraints.requiresColdChain &&
-    constraints.maxColdChainTransitMinutes !== undefined &&
-    constraints.maxColdChainTransitMinutes !== null
-  ) {
-    if (route.travelDurationMinutes > constraints.maxColdChainTransitMinutes) {
+  // Travel alone is a lower bound. Confirm the full delivery duration when supplied.
+  if (constraints.requiresColdChain) {
+    const limit = constraints.maxColdChainTransitMinutes;
+    const overhead = constraints.nonTravelMinutes;
+    const validLimit = limit != null && Number.isFinite(limit) && limit >= 0;
+    const validOverhead =
+      overhead != null && Number.isFinite(overhead) && overhead >= 0;
+    const duration =
+      route.travelDurationMinutes + (validOverhead ? overhead : 0);
+    if (validLimit && duration > limit) {
       hasHardFailure = true;
       reasonCodes.add("EXCEEDS_MAX_COLD_CHAIN_TRANSIT");
       checks.push({
         name: "cold_chain_transit_limit",
         status: "FAIL",
         reasonCode: "EXCEEDS_MAX_COLD_CHAIN_TRANSIT",
-        message: `Cold-chain transit duration ${route.travelDurationMinutes} min exceeds maxColdChainTransitMinutes (${constraints.maxColdChainTransitMinutes} min).`,
+        message: "Delivery duration exceeds the cold-chain limit.",
+      });
+    } else if (!validLimit || !validOverhead) {
+      hasUnknownColdChain = true;
+      reasonCodes.add("COLD_CHAIN_DURATION_UNVERIFIED");
+      checks.push({
+        name: "cold_chain_transit_limit",
+        status: "UNKNOWN",
+        reasonCode: "COLD_CHAIN_DURATION_UNVERIFIED",
+        message:
+          "Complete delivery duration and cold-chain limit are required.",
       });
     } else {
       checks.push({
         name: "cold_chain_transit_limit",
         status: "PASS",
-        message: `Cold-chain transit duration ${route.travelDurationMinutes} min is within ${constraints.maxColdChainTransitMinutes} min limit.`,
+        message: "Complete delivery duration is within the cold-chain limit.",
       });
     }
   }
@@ -233,6 +250,16 @@ export function evaluateRouteSuitability(
     };
   }
 
+  if (hasUnknownColdChain) {
+    return {
+      status: "UNKNOWN",
+      feasible: false,
+      reasonCodes: Array.from(reasonCodes),
+      warnings,
+      checks,
+    };
+  }
+
   if (hasWarning) {
     return {
       status: "SUITABLE_WITH_WARNINGS",
@@ -290,7 +317,9 @@ export function buildUnavailableRouteSuitability(
   };
 }
 
-function suitabilityRankWeight(status: RouteSuitabilityAssessment["status"]): number {
+function suitabilityRankWeight(
+  status: RouteSuitabilityAssessment["status"],
+): number {
   switch (status) {
     case "SUITABLE":
       return 0;

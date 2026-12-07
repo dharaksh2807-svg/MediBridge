@@ -25,12 +25,15 @@ export function isSafeIntegerMinorUnit(value: unknown): value is number {
  * such as `1.005 * 100 === 100.49999999999999`.
  */
 export function roundToMinorUnit(value: number): number {
-  if (!Number.isFinite(value) || value === 0) {
-    return 0;
-  }
+  if (!Number.isFinite(value))
+    throw new RangeError("Minor-unit amount must be finite.");
   const sign = value < 0 ? -1 : 1;
   const abs = Math.abs(value);
-  return sign * Math.floor(abs + 0.5 + 1e-9);
+  const whole = Math.floor(abs);
+  const rounded = whole + (abs - whole + 1e-9 >= 0.5 ? 1 : 0);
+  if (!Number.isSafeInteger(rounded))
+    throw new RangeError("Minor-unit amount exceeds safe integer precision.");
+  return sign * rounded;
 }
 
 /**
@@ -57,7 +60,9 @@ export function getCurrencyMinorUnitDecimals(
     return 2;
   }
   const configured = precisionMap[currency];
-  return typeof configured === "number" && Number.isInteger(configured) && configured >= 0
+  return typeof configured === "number" &&
+    Number.isInteger(configured) &&
+    configured >= 0
     ? configured
     : 2;
 }

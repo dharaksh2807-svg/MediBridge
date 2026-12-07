@@ -15,6 +15,7 @@ export {
   assertValidCoordinate,
 } from "./validation";
 export {
+  isRoadDistanceGeographicallyValid,
   EARTH_RADIUS_KM,
   roundDistanceKm,
   calculateHaversineDistanceKm,

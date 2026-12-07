@@ -53,7 +53,13 @@ export function evaluateEtaConfidence(
     config,
   } = params;
 
-  const provenance = mapSourceToProvenance(travel.routeSource);
+  const effectiveSource =
+    travel.routeSource === "CACHE"
+      ? (travel.originalSource ?? "SIMULATED")
+      : travel.routeSource;
+  const provenance = mapSourceToProvenance(
+    travel.originalSource === "SIMULATED" ? "SIMULATED" : travel.routeSource,
+  );
   const factors: string[] = [];
 
   if (
@@ -62,7 +68,9 @@ export function evaluateEtaConfidence(
     travel.travelMinutes === null ||
     travel.routeSource === "UNAVAILABLE"
   ) {
-    factors.push("Required route duration or timestamp input is missing/invalid.");
+    factors.push(
+      "Required route duration or timestamp input is missing/invalid.",
+    );
     return {
       confidence: "INSUFFICIENT",
       dataQuality: "INSUFFICIENT",
@@ -79,19 +87,19 @@ export function evaluateEtaConfidence(
 
   // Base score by route source
   let score: number;
-  switch (travel.routeSource) {
+  switch (effectiveSource) {
     case "OSRM":
     case "OTHER_PROVIDER":
-      score = 0.9;
+      score = travel.routeSource === "CACHE" ? 0.8 : 0.9;
       factors.push(`Routing provider estimate (${travel.routeSource}).`);
-      break;
-    case "CACHE":
-      score = 0.8;
-      factors.push("Cached routing estimate.");
       break;
     case "SIMULATED":
       score = 0.55;
-      factors.push("Deterministic simulated route fallback (not live routing).");
+      factors.push(
+        travel.routeSource === "CACHE" && !travel.originalSource
+          ? "Cached route original provider is unverified."
+          : "Deterministic simulated route fallback.",
+      );
       break;
     default:
       score = 0;
@@ -113,7 +121,9 @@ export function evaluateEtaConfidence(
 
   // Uncertainty spread penalty
   if (travel.travelUncertaintySpreadRatio !== null) {
-    if (travel.travelUncertaintySpreadRatio >= config.uncertainSpreadThreshold) {
+    if (
+      travel.travelUncertaintySpreadRatio >= config.uncertainSpreadThreshold
+    ) {
       const excessPenalty = Math.min(
         0.3,
         0.15 +

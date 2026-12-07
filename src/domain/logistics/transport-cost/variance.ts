@@ -166,7 +166,8 @@ export function compareEstimatedVsActualCost(params: {
   }
 
   const absVarianceMinor = Math.abs(varianceMinor);
-  const withinMinorTolerance = absVarianceMinor <= config.varianceToleranceMinor;
+  const withinMinorTolerance =
+    absVarianceMinor <= config.varianceToleranceMinor;
   const withinPercentTolerance =
     variancePercent !== null &&
     Math.abs(variancePercent) <= config.varianceTolerancePercent;
@@ -188,7 +189,9 @@ export function compareEstimatedVsActualCost(params: {
       : deliveredQuantity;
 
   const actualCostPerUnitMinor =
-    isFiniteNumber(effectiveActualQty) && effectiveActualQty > 0
+    isFiniteNumber(effectiveActualQty) &&
+    Number.isSafeInteger(effectiveActualQty) &&
+    effectiveActualQty > 0
       ? roundToMinorUnit(validActualTotal / effectiveActualQty)
       : null;
 

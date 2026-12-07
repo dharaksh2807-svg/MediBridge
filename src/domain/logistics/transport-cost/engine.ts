@@ -104,6 +104,9 @@ export function evaluateTransportCost(
   // 4. Cold-chain cost
   const coldChainEligible =
     !validation.ineligibilityReasons.includes(
+      "INELIGIBLE_COLD_CHAIN_DURATION_UNSPECIFIED",
+    ) &&
+    !validation.ineligibilityReasons.includes(
       "INELIGIBLE_COLD_CHAIN_UNSUPPORTED",
     ) &&
     !validation.ineligibilityReasons.includes(
@@ -160,6 +163,9 @@ export function evaluateTransportCost(
   }
 
   // 7. Cost per unit (respects vehicle single-trip capacity cap when configured)
+  if (!Number.isSafeInteger(totalEstimatedCostMinor))
+    totalEstimatedCostMinor = null;
+
   const quantityForUnitCost =
     config.capUnitCostQuantityAtVehicleCapacity &&
     fixedTripCharges.cappedByVehicleCapacity

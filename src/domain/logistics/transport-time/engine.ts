@@ -20,7 +20,7 @@ import {
 import { evaluateDeliveryDeadline } from "./deadline";
 import { evaluateEtaConfidence } from "./confidence";
 import {
-  MS_PER_MINUTE,
+  addMinutesToEpoch,
   diffMinutes,
   isValidNonNegativeDuration,
   parseStrictTimestamp,
@@ -122,8 +122,7 @@ function resolveDispatchTiming(
       reasons.push({
         code: "INVALID_DISPATCH_DELAY",
         severity: "HIGH",
-        summary:
-          "Dispatch delay minutes must be a non-negative finite number.",
+        summary: "Dispatch delay minutes must be a non-negative finite number.",
         metrics: {
           rawDispatchDelayMinutes: Number.isFinite(input.dispatchDelayMinutes)
             ? input.dispatchDelayMinutes
@@ -158,10 +157,12 @@ function resolveDispatchTiming(
       ? scheduledEpochMs
       : plannedDispatchEpochMs;
 
-  const effectiveDispatchEpochMs = Math.round(
-    baseEffectiveMs + explicitDelayMinutes * MS_PER_MINUTE,
+  const effectiveDispatchIso = addMinutesToEpoch(
+    baseEffectiveMs,
+    explicitDelayMinutes,
   );
-  const effectiveDispatchIso = new Date(effectiveDispatchEpochMs).toISOString();
+  const effectiveDispatchEpochMs =
+    effectiveDispatchIso === null ? null : Date.parse(effectiveDispatchIso);
 
   const totalDispatchDelayMinutes = roundTo(
     scheduleShiftMinutes + explicitDelayMinutes,
@@ -189,7 +190,7 @@ function resolveDispatchTiming(
     effectiveDispatchIso,
     dispatchDelayMinutes: totalDispatchDelayMinutes,
     isDispatchDelayed,
-    hasInvalidDispatchInput: false,
+    hasInvalidDispatchInput: effectiveDispatchEpochMs === null,
     reasons,
   };
 }
@@ -220,8 +221,10 @@ function compareEvaluatedRoutes(
   a: SingleRouteEvaluation,
   b: SingleRouteEvaluation,
 ): number {
-  const aColdChainFail = a.deadline.exceedsColdChainTransitLimit === true ? 1 : 0;
-  const bColdChainFail = b.deadline.exceedsColdChainTransitLimit === true ? 1 : 0;
+  const aColdChainFail =
+    a.deadline.exceedsColdChainTransitLimit === true ? 1 : 0;
+  const bColdChainFail =
+    b.deadline.exceedsColdChainTransitLimit === true ? 1 : 0;
   if (aColdChainFail !== bColdChainFail) {
     return aColdChainFail - bColdChainFail;
   }
@@ -255,7 +258,9 @@ function compareEvaluatedRoutes(
   return a.routeId.localeCompare(b.routeId);
 }
 
-function toRouteSummary(evalResult: SingleRouteEvaluation): EvaluatedRouteOption {
+function toRouteSummary(
+  evalResult: SingleRouteEvaluation,
+): EvaluatedRouteOption {
   return {
     routeId: evalResult.routeId,
     label: evalResult.label,
@@ -322,6 +327,7 @@ function evaluateSingleRoute(
     effectiveDispatchEpochMs: dispatchResolution.effectiveDispatchEpochMs,
     breakdown,
     predictedStockoutAt: input.predictedStockoutAt,
+    explicitDeliveryDeadlineAt: input.explicitDeliveryDeadlineAt,
     safetyBufferMinutes: input.safetyBufferMinutes,
     isAlreadyStockedOut: input.isAlreadyStockedOut,
     handlingContext: input.handlingContext,
@@ -490,9 +496,7 @@ export function calculateTransportTime(
     topReasons.push({
       code: selectionReasonCode,
       severity:
-        selectionReasonCode === "NO_FEASIBLE_ROUTE_AVAILABLE"
-          ? "HIGH"
-          : "INFO",
+        selectionReasonCode === "NO_FEASIBLE_ROUTE_AVAILABLE" ? "HIGH" : "INFO",
       summary: selectionSummary,
       metrics: {
         selectedRouteId: selectedEval.routeId,

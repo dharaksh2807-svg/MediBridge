@@ -48,7 +48,8 @@ export function calculateHaversineDistanceKm(
 
   const phi1 = validOrigin.latitude * DEG_TO_RAD;
   const phi2 = validDestination.latitude * DEG_TO_RAD;
-  const deltaPhi = (validDestination.latitude - validOrigin.latitude) * DEG_TO_RAD;
+  const deltaPhi =
+    (validDestination.latitude - validOrigin.latitude) * DEG_TO_RAD;
   const deltaLambda =
     (validDestination.longitude - validOrigin.longitude) * DEG_TO_RAD;
 
@@ -129,5 +130,17 @@ export function calculateFacilityStraightLineDistance(
   return calculateStraightLineDistance(
     originValidation.coordinate,
     destinationValidation.coordinate,
+  );
+}
+
+/** One meter allows provider/DTO rounding at the geographic lower bound. */
+export function isRoadDistanceGeographicallyValid(
+  roadDistanceKm: number,
+  straightLineDistanceKm: number,
+): boolean {
+  return (
+    Number.isFinite(roadDistanceKm) &&
+    roadDistanceKm >= 0 &&
+    roadDistanceKm + 0.001 >= straightLineDistanceKm
   );
 }

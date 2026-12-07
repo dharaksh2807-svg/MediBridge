@@ -3,10 +3,7 @@
  * Input validation, hard transport eligibility gates, and currency consistency checks.
  */
 
-import {
-  COLD_CHAIN_STORAGE_REQUIREMENTS,
-  KNOWN_VEHICLE_TYPES,
-} from "./config";
+import { COLD_CHAIN_STORAGE_REQUIREMENTS, KNOWN_VEHICLE_TYPES } from "./config";
 import {
   isFiniteNumber,
   isSafeIntegerMinorUnit,
@@ -293,9 +290,17 @@ export function validateTransportCostInput(
       } else {
         resolvedCurrency = inputCurrency;
       }
-    } else if (inputCurrency && isValidCurrencyCode(inputCurrency) && !profile) {
+    } else if (
+      inputCurrency &&
+      isValidCurrencyCode(inputCurrency) &&
+      !profile
+    ) {
       resolvedCurrency = inputCurrency;
-    } else if (!inputCurrency && profileCurrency && isValidCurrencyCode(profileCurrency)) {
+    } else if (
+      !inputCurrency &&
+      profileCurrency &&
+      isValidCurrencyCode(profileCurrency)
+    ) {
       missingFields.push("currency");
       pushIssue(
         issues,
@@ -346,7 +351,10 @@ export function validateTransportCostInput(
   }
 
   // 5. Delivered quantity validation & vehicle capacity cap
-  if (input.deliveredQuantity === null || input.deliveredQuantity === undefined) {
+  if (
+    input.deliveredQuantity === null ||
+    input.deliveredQuantity === undefined
+  ) {
     missingFields.push("deliveredQuantity");
     pushIssue(
       issues,
@@ -362,6 +370,14 @@ export function validateTransportCostInput(
       "ERROR",
       "deliveredQuantity",
       `Delivered quantity must be a finite number, received ${String(input.deliveredQuantity)}.`,
+    );
+  } else if (!Number.isSafeInteger(input.deliveredQuantity)) {
+    pushIssue(
+      issues,
+      "INVALID_NUMERIC_VALUE",
+      "ERROR",
+      "deliveredQuantity",
+      "Delivered quantity must be a safe integer.",
     );
   } else if (input.deliveredQuantity < 0) {
     pushIssue(
@@ -425,19 +441,32 @@ export function validateTransportCostInput(
     ) {
       if (
         !isFiniteNumber(profile.maxColdChainTransitMinutes) ||
-        profile.maxColdChainTransitMinutes <= 0
+        profile.maxColdChainTransitMinutes < 0
       ) {
         pushIssue(
           issues,
           "INVALID_NUMERIC_VALUE",
           "ERROR",
           "pricingProfile.maxColdChainTransitMinutes",
-          `maxColdChainTransitMinutes must be a positive number when set, received ${String(profile.maxColdChainTransitMinutes)}.`,
+          `maxColdChainTransitMinutes must be a non-negative number when set, received ${String(profile.maxColdChainTransitMinutes)}.`,
         );
       }
     }
 
     if (requiresColdChain) {
+      if (
+        !isFiniteNumber(input.estimatedTransitMinutes) ||
+        input.estimatedTransitMinutes < 0
+      ) {
+        ineligibilityReasons.push("INELIGIBLE_COLD_CHAIN_DURATION_UNSPECIFIED");
+        pushIssue(
+          issues,
+          "INELIGIBLE_COLD_CHAIN_DURATION_UNSPECIFIED",
+          "ERROR",
+          "estimatedTransitMinutes",
+          "Cold-chain total delivery duration is missing or invalid.",
+        );
+      }
       if (!profile.supportsColdChain) {
         ineligibilityReasons.push("INELIGIBLE_COLD_CHAIN_UNSUPPORTED");
         pushIssue(

@@ -18,6 +18,7 @@ export interface RouteCacheKeyParams {
   destination: GeoCoordinate;
   transportProfile: TransportProfile;
   includeAlternatives: boolean;
+  maxAlternatives?: number;
   includeGeometry: boolean;
 }
 
@@ -36,7 +37,9 @@ export function buildRouteCacheKey(params: RouteCacheKeyParams): string {
     `${oLat},${oLon}`,
     `${dLat},${dLon}`,
     params.transportProfile,
-    params.includeAlternatives ? "alt" : "single",
+    params.includeAlternatives
+      ? `alt-${params.maxAlternatives ?? 2}`
+      : "single",
     params.includeGeometry ? "geom" : "nogeom",
   ].join("|");
 }
@@ -55,7 +58,14 @@ export class InMemoryRouteCache implements RouteCacheStore {
 
     const nowMs = Date.parse(nowIso);
     const expiresMs = Date.parse(entry.expiresAt);
-    if (Number.isNaN(nowMs) || Number.isNaN(expiresMs) || nowMs >= expiresMs) {
+    const cachedMs = Date.parse(entry.cachedAt);
+    if (
+      Number.isNaN(nowMs) ||
+      Number.isNaN(expiresMs) ||
+      Number.isNaN(cachedMs) ||
+      nowMs < cachedMs ||
+      nowMs >= expiresMs
+    ) {
       this.entries.delete(cacheKey);
       return null;
     }
@@ -64,6 +74,14 @@ export class InMemoryRouteCache implements RouteCacheStore {
       ...entry,
       routes: entry.routes.map((route) => ({
         ...route,
+        geometry: route.geometry
+          ? {
+              ...route.geometry,
+              coordinates: route.geometry.coordinates.map(
+                ([lon, lat]) => [lon, lat] as const,
+              ),
+            }
+          : route.geometry,
         roadClasses: route.roadClasses ? [...route.roadClasses] : undefined,
         warnings: route.warnings ? [...route.warnings] : undefined,
       })),
@@ -75,6 +93,14 @@ export class InMemoryRouteCache implements RouteCacheStore {
       ...entry,
       routes: entry.routes.map((route) => ({
         ...route,
+        geometry: route.geometry
+          ? {
+              ...route.geometry,
+              coordinates: route.geometry.coordinates.map(
+                ([lon, lat]) => [lon, lat] as const,
+              ),
+            }
+          : route.geometry,
         roadClasses: route.roadClasses ? [...route.roadClasses] : undefined,
         warnings: route.warnings ? [...route.warnings] : undefined,
       })),

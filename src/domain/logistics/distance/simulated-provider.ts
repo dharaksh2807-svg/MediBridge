@@ -54,8 +54,7 @@ export interface SimulatedUnreachableCorridorFixture {
 }
 
 export type SimulatedRouteCorridorFixture =
-  | SimulatedReachableCorridorFixture
-  | SimulatedUnreachableCorridorFixture;
+  SimulatedReachableCorridorFixture | SimulatedUnreachableCorridorFixture;
 
 export interface SimulatedRouteFixtureProviderConfig {
   providerName?: string;
@@ -274,8 +273,8 @@ export function createDefaultSimulatedRouteFixtures(): SimulatedRouteCorridorFix
       routes: [
         {
           routeId: "sim-demo-b-to-a-primary",
-          roadDistanceKm: 18.4,
-          travelDurationMinutes: 34,
+          roadDistanceKm: 4.5,
+          travelDurationMinutes: 14,
           summary: "Simulated Regional Arterial Corridor (B -> A)",
           roadClasses: ["ARTERIAL", "URBAN"],
         },
@@ -296,8 +295,8 @@ export function createDefaultSimulatedRouteFixtures(): SimulatedRouteCorridorFix
       routes: [
         {
           routeId: "sim-demo-c-to-a-primary",
-          roadDistanceKm: 42.6,
-          travelDurationMinutes: 68,
+          roadDistanceKm: 5.6,
+          travelDurationMinutes: 18,
           summary: "Simulated District Highway Corridor (C -> A)",
           roadClasses: ["HIGHWAY", "ARTERIAL"],
         },

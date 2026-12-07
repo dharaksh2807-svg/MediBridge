@@ -38,17 +38,10 @@ export type CostDataProvenance =
 export type TransportEligibilityStatus = "ELIGIBLE" | "INELIGIBLE";
 
 export type CostQualityLevel =
-  | "HIGH"
-  | "MEDIUM"
-  | "LOW"
-  | "INCOMPLETE"
-  | "INVALID";
+  "HIGH" | "MEDIUM" | "LOW" | "INCOMPLETE" | "INVALID";
 
 export type CostQualitySource =
-  | "VERIFIED_QUOTE"
-  | "CONFIGURED_SIMULATION"
-  | "HYBRID"
-  | "INCOMPLETE";
+  "VERIFIED_QUOTE" | "CONFIGURED_SIMULATION" | "HYBRID" | "INCOMPLETE";
 
 export type CostComponentKey =
   | "FIXED_VEHICLE"
@@ -87,6 +80,7 @@ export type TransportCostReasonCode =
   | "INELIGIBLE_COLD_CHAIN_UNSUPPORTED"
   | "INELIGIBLE_COLD_CHAIN_TRANSIT_EXCEEDED"
   | "INELIGIBLE_COLD_CHAIN_LIMIT_UNSPECIFIED"
+  | "INELIGIBLE_COLD_CHAIN_DURATION_UNSPECIFIED"
   | "COLD_CHAIN_SURCHARGE_DERIVED_FROM_STORAGE"
   | "COLD_CHAIN_NOT_REQUIRED_SURCHARGE_ZEROED"
   | "COLD_CHAIN_VEHICLE_USED_FOR_AMBIENT"
@@ -290,10 +284,7 @@ export interface CostBreakdown {
 }
 
 export type CostVarianceDirection =
-  | "OVER_BUDGET"
-  | "UNDER_BUDGET"
-  | "ON_BUDGET"
-  | "UNCOMPARABLE";
+  "OVER_BUDGET" | "UNDER_BUDGET" | "ON_BUDGET" | "UNCOMPARABLE";
 
 export interface ComponentVarianceItem {
   key: CostComponentKey;

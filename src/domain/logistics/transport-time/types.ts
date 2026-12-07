@@ -41,7 +41,11 @@ export type EtaConfidenceLevel = "HIGH" | "MEDIUM" | "LOW" | "INSUFFICIENT";
 export type EtaDataQuality = "SUFFICIENT" | "LIMITED" | "INSUFFICIENT";
 
 /** Explicit provenance tag distinguishing live/provider estimates vs simulated fallbacks. */
-export type EtaProvenance = "PROVIDER_ESTIMATE" | "CACHED_ESTIMATE" | "SIMULATED_ESTIMATE" | "UNAVAILABLE";
+export type EtaProvenance =
+  | "PROVIDER_ESTIMATE"
+  | "CACHED_ESTIMATE"
+  | "SIMULATED_ESTIMATE"
+  | "UNAVAILABLE";
 
 /** Pure clock interface matching `src/server/clock.ts` without importing `server-only`. */
 export interface TransportClock {
@@ -70,10 +74,12 @@ export type TransportTimeReasonCodeId =
   | "UNCERTAIN_TRAVEL_ESTIMATE"
   | "UNCERTAIN_ETA_DEADLINE_RISK"
   | "SIMULATED_ROUTE_FALLBACK"
+  | "CACHED_ROUTE_PROVENANCE_UNKNOWN"
   | "STALE_ROUTE_CACHE"
   | "MISSING_ROUTE_RETRIEVED_AT"
   | "COLD_CHAIN_HANDLING_APPLIED"
   | "COLD_CHAIN_TRANSIT_LIMIT_EXCEEDED"
+  | "COLD_CHAIN_TRANSIT_UNVERIFIED"
   | "ALTERNATIVE_ROUTE_SELECTED_PRIMARY_UNAVAILABLE"
   | "ALTERNATIVE_ROUTE_AVOIDS_LATE_DELIVERY"
   | "ALTERNATIVE_ROUTE_SELECTED_FASTER"
@@ -110,6 +116,10 @@ export interface RouteEstimateInput {
   /** Road travel duration in minutes, or null/undefined when unavailable. */
   readonly travelDurationMinutes: number | null | undefined;
   readonly source: RouteSource;
+  readonly originalSource?: Exclude<
+    RouteSource,
+    "CACHE" | "UNAVAILABLE"
+  > | null;
   /** Timestamp when route estimate was retrieved (ISO-8601 UTC or Date). */
   readonly retrievedAt?: string | Date | null;
   /**
@@ -223,6 +233,7 @@ export interface TransportTimeInput {
    * no stockout is predicted within the planning horizon.
    */
   readonly predictedStockoutAt: string | Date | null;
+  readonly explicitDeliveryDeadlineAt?: string | Date | null;
   /**
    * Configured delivery safety buffer in minutes (`StockPolicy.deliverySafetyBufferMinutes`).
    * Defaults to `config.defaultSafetyBufferMinutes` when omitted.

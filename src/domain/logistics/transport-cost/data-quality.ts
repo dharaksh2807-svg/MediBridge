@@ -54,9 +54,14 @@ export function evaluateCostDataQuality(params: {
   } = params;
 
   const profile = input.pricingProfile ?? null;
-  const isSyntheticPricing = profile
-    ? profile.isSynthetic || profile.source === "CONFIGURED_SIMULATION"
-    : false;
+  const isSyntheticPricing = Boolean(
+    profile?.isSynthetic ||
+    profile?.source === "CONFIGURED_SIMULATION" ||
+    input.rateOverrides?.provenance === "CONFIGURED_SIMULATION" ||
+    input.additionalCharges?.some(
+      (charge) => charge.provenance === "CONFIGURED_SIMULATION",
+    ),
+  );
 
   const warnings = validationIssues
     .filter((issue) => issue.severity === "WARNING")
@@ -108,10 +113,17 @@ export function evaluateCostDataQuality(params: {
     profile !== null &&
     !isSyntheticPricing &&
     profile.source === "VERIFIED_QUOTE";
-  const hasManualOverride = input.rateOverrides !== undefined;
+  const hasManualOverride =
+    input.rateOverrides !== undefined ||
+    Boolean(
+      input.additionalCharges?.some(
+        (charge) =>
+          charge.provenance !== undefined &&
+          charge.provenance !== "VERIFIED_QUOTE",
+      ),
+    );
   const hasEstimatedDistance =
-    input.roadDistanceProvenance === "ESTIMATED" ||
-    input.roadDistanceProvenance === "UNKNOWN";
+    input.roadDistanceProvenance !== "VERIFIED_QUOTE";
 
   let source: CostQualitySource;
   if (hasVerifiedQuote && !hasManualOverride && !hasEstimatedDistance) {

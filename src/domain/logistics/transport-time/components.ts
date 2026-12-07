@@ -38,6 +38,7 @@ export interface TravelTimeEvaluation {
   readonly travelUncertaintySpreadRatio: number | null;
   readonly isTravelUncertain: boolean;
   readonly routeSource: RouteSource;
+  readonly originalSource: RouteEstimateInput["originalSource"];
   readonly routeRetrievedAt: ISODateTime | null;
   readonly routeAgeMinutes: number | null;
   readonly isRouteCacheStale: boolean;
@@ -127,7 +128,8 @@ export function calculateLoadingHandlingMinutes(
     reasons.push({
       code: "INVALID_COMPONENT_DURATION",
       severity: "HIGH",
-      summary: "Loading and handling time must be a non-negative finite number.",
+      summary:
+        "Loading and handling time must be a non-negative finite number.",
       metrics: {
         baseLoadingHandlingMinutes: Number.isFinite(base) ? base : null,
         extraHandlingMinutes: Number.isFinite(extra) ? extra : null,
@@ -233,6 +235,7 @@ export function calculateTravelTime(
       travelUncertaintySpreadRatio: null,
       isTravelUncertain: true,
       routeSource: "UNAVAILABLE",
+      originalSource: undefined,
       routeRetrievedAt: null,
       routeAgeMinutes: null,
       isRouteCacheStale: false,
@@ -259,6 +262,15 @@ export function calculateTravelTime(
     } else {
       routeRetrievedAt = parsedRetrieved.iso;
       if (asOfEpochMs !== null) {
+        if (parsedRetrieved.epochMs > asOfEpochMs) {
+          hasInvalidRetrievedAt = true;
+          reasons.push({
+            code: "INVALID_ROUTE_RETRIEVED_AT",
+            severity: "MEDIUM",
+            summary:
+              "Route retrieval timestamp is later than the evaluation clock.",
+          });
+        }
         routeAgeMinutes = Math.max(
           0,
           diffMinutes(asOfEpochMs, parsedRetrieved.epochMs),
@@ -302,6 +314,7 @@ export function calculateTravelTime(
       travelUncertaintySpreadRatio: null,
       isTravelUncertain: true,
       routeSource: "UNAVAILABLE",
+      originalSource: route?.originalSource,
       routeRetrievedAt,
       routeAgeMinutes,
       isRouteCacheStale,
@@ -326,6 +339,7 @@ export function calculateTravelTime(
       travelUncertaintySpreadRatio: null,
       isTravelUncertain: true,
       routeSource: route.source,
+      originalSource: route.originalSource,
       routeRetrievedAt,
       routeAgeMinutes,
       isRouteCacheStale,
@@ -352,6 +366,7 @@ export function calculateTravelTime(
       travelUncertaintySpreadRatio: null,
       isTravelUncertain: true,
       routeSource: route.source,
+      originalSource: route.originalSource,
       routeRetrievedAt,
       routeAgeMinutes,
       isRouteCacheStale,
@@ -360,14 +375,24 @@ export function calculateTravelTime(
     };
   }
 
+  const effectiveSource =
+    route.source === "CACHE" ? route.originalSource : route.source;
+  const simulatedOrUnknownCache =
+    effectiveSource === "SIMULATED" ||
+    (route.source === "CACHE" && !route.originalSource);
   const travelMinutes = roundTo(route.travelDurationMinutes, 2);
 
-  if (route.source === "SIMULATED") {
+  if (simulatedOrUnknownCache) {
     reasons.push({
-      code: "SIMULATED_ROUTE_FALLBACK",
+      code:
+        effectiveSource === "SIMULATED"
+          ? "SIMULATED_ROUTE_FALLBACK"
+          : "CACHED_ROUTE_PROVENANCE_UNKNOWN",
       severity: "MEDIUM",
       summary:
-        "Travel duration comes from a deterministic simulated fallback route, not live routing.",
+        effectiveSource === "SIMULATED"
+          ? "Travel duration comes from a deterministic simulated fallback route."
+          : "Original cached route provenance is unknown. Conservative uncertainty applies.",
       metrics: { travelMinutes },
     });
   }
@@ -387,7 +412,7 @@ export function calculateTravelTime(
     maxMinutes = roundTo(Math.max(explicitRange.maxMinutes, travelMinutes), 2);
   } else {
     let factor = config.providerBaselineUncertaintyFactor;
-    if (route.source === "SIMULATED") {
+    if (simulatedOrUnknownCache) {
       factor = Math.max(factor, config.simulatedRouteUncertaintyFactor);
     }
     if (isRouteCacheStale) {
@@ -415,7 +440,7 @@ export function calculateTravelTime(
       : 0;
 
   const isTravelUncertain =
-    route.source === "SIMULATED" ||
+    simulatedOrUnknownCache ||
     isRouteCacheStale ||
     Boolean(route.hasTrafficOrWeatherUncertainty) ||
     spreadRatio >= config.uncertainSpreadThreshold;
@@ -440,6 +465,7 @@ export function calculateTravelTime(
     travelUncertaintySpreadRatio: spreadRatio,
     isTravelUncertain,
     routeSource: route.source,
+    originalSource: route.originalSource,
     routeRetrievedAt,
     routeAgeMinutes,
     isRouteCacheStale,
@@ -468,13 +494,12 @@ export function calculateTotalEtaMinutes(
     return null;
   }
 
-  return roundTo(
+  const total =
     dispatchPreparationMinutes +
-      travelMinutes +
-      loadingHandlingMinutes +
-      receivingMinutes,
-    2,
-  );
+    travelMinutes +
+    loadingHandlingMinutes +
+    receivingMinutes;
+  return Number.isFinite(total) ? roundTo(total, 2) : null;
 }
 
 /**

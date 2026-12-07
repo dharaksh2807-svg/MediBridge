@@ -160,7 +160,12 @@ function makeDonor(
   return {
     facility,
     medicine: AMBIENT_MED,
-    batches: [makeBatch({ facilityId: facility.id })],
+    batches: [
+      makeBatch({
+        id: `${facility.id.slice(0, -3)}${Number(facility.id.slice(-3)) + 200}`,
+        facilityId: facility.id,
+      }),
+    ],
     safetyStockQuantity: 60,
     donorReviewPeriodDays: 7,
     averageDailyUsage: 10, // 7d demand = 70 -> min projected = 300 - 70 = 230 -> surplus = 170
@@ -260,7 +265,9 @@ describe("Phase 3D — Donor Eligibility and Redistribution Ranking", () => {
         (acc, f) => acc + f.weightedContribution,
         0,
       );
-      expect(Math.abs(sumContributions - winner.rankScore!)).toBeLessThan(0.002);
+      expect(Math.abs(sumContributions - winner.rankScore!)).toBeLessThan(
+        0.002,
+      );
       expect(winner.explanationCodes).toContain("DONOR_ELIGIBLE");
     });
 
@@ -464,7 +471,9 @@ describe("Phase 3D — Donor Eligibility and Redistribution Ranking", () => {
       expect(result.explanationCodes).toContain("STOCKOUT_RESCUE_ETA_RANKING");
       // Neither donor is rejected solely as LATE; fastest ETA wins
       expect(result.eligibleDonors).toHaveLength(2);
-      expect(result.eligibleDonors[0].donorFacilityCode).toBe("DON-FAST-RESCUE");
+      expect(result.eligibleDonors[0].donorFacilityCode).toBe(
+        "DON-FAST-RESCUE",
+      );
       expect(result.eligibleDonors[1].donorFacilityCode).toBe("DON-SLOW-CHEAP");
     });
 
@@ -528,7 +537,8 @@ describe("Phase 3D — Donor Eligibility and Redistribution Ranking", () => {
         "DONOR_SAFETY_STOCK_BREACH",
       );
       expect(
-        result.rejectedDonors[0].donorInventory?.minProjectedDonorStockOverHorizon,
+        result.rejectedDonors[0].donorInventory
+          ?.minProjectedDonorStockOverHorizon,
       ).toBe(45);
       expect(
         result.rejectedDonors[0].donorInventory?.donorSurplusQuantity,
@@ -880,7 +890,9 @@ describe("Phase 3D — Donor Eligibility and Redistribution Ranking", () => {
       const candidate = result.eligibleDonors[0];
       expect(candidate.transferQuantity).toBe(60);
       expect(candidate.cappedByVehicleCapacity).toBe(true);
-      expect(candidate.explanationCodes).toContain("CAPPED_BY_VEHICLE_CAPACITY");
+      expect(candidate.explanationCodes).toContain(
+        "CAPPED_BY_VEHICLE_CAPACITY",
+      );
       expect(candidate.cost.coldChainCostMinor).toBe(80_000);
       expect(candidate.cost.costPerUnitMinor).toBe(
         Math.round(candidate.cost.totalCostMinor! / 60),
@@ -930,7 +942,10 @@ describe("Phase 3D — Donor Eligibility and Redistribution Ranking", () => {
       expect(result.rejectedDonors).toHaveLength(4);
 
       const byCode = new Map(
-        result.rejectedDonors.map((d) => [d.donorFacilityCode, d.rejectionCodes]),
+        result.rejectedDonors.map((d) => [
+          d.donorFacilityCode,
+          d.rejectionCodes,
+        ]),
       );
       expect(byCode.get(recipient.facility.code)).toContain(
         "DONOR_EQUALS_RECIPIENT",
@@ -1023,9 +1038,9 @@ describe("Phase 3D — Donor Eligibility and Redistribution Ranking", () => {
         moderateRecipient.facility.id,
       );
       expect(multiResult.assignments[1].allocatedTransferQuantity).toBe(19);
-      expect(multiResult.assignments[1].remainingUnmetNeedQuantity).toBeGreaterThan(
-        0,
-      );
+      expect(
+        multiResult.assignments[1].remainingUnmetNeedQuantity,
+      ).toBeGreaterThan(0);
 
       // Total allocated across both recipients never exceeds 90 (donor safety stock 50 + 7d demand 70 = 120 protected)
       const totalAllocated =

@@ -12,10 +12,7 @@
 import type { ISODateTime, RouteDTO, UUID } from "@/contracts/dto";
 
 export type TransportProfile =
-  | "driving"
-  | "cold_chain_van"
-  | "emergency_ambulance"
-  | "heavy_truck";
+  "driving" | "cold_chain_van" | "emergency_ambulance" | "heavy_truck";
 
 /**
  * Canonical RouteDTO source union from src/contracts/dto.ts.
@@ -31,17 +28,12 @@ export type RouteProviderKind = "OSRM" | "OTHER_PROVIDER" | "SIMULATED";
  * High-level provenance classification distinguishing live, cached, simulated, and unavailable results.
  */
 export type RouteResultType =
-  | "LIVE_PROVIDER"
-  | "CACHED"
-  | "SIMULATED"
-  | "UNAVAILABLE";
+  "LIVE_PROVIDER" | "CACHED" | "SIMULATED" | "UNAVAILABLE";
 
 export type RouteConfidence = "HIGH" | "MEDIUM" | "LOW" | "NONE";
 
 export type GeometryProvenance =
-  | "PROVIDER_SUPPLIED"
-  | "SIMULATED_FIXTURE"
-  | "NONE";
+  "PROVIDER_SUPPLIED" | "SIMULATED_FIXTURE" | "NONE";
 
 /**
  * Validated WGS84 geographic coordinate pair.
@@ -63,10 +55,7 @@ export interface FacilityLocationInput {
 }
 
 export type CoordinateValidationStatus =
-  | "VALID"
-  | "MISSING"
-  | "PARTIAL"
-  | "INVALID";
+  "VALID" | "MISSING" | "PARTIAL" | "INVALID";
 
 export interface CoordinateValidationIssue {
   field: "latitude" | "longitude" | "coordinates";
@@ -116,13 +105,7 @@ export interface RouteGeometry {
 }
 
 export type RouteRoadClass =
-  | "HIGHWAY"
-  | "ARTERIAL"
-  | "URBAN"
-  | "RURAL"
-  | "FERRY"
-  | "TOLL"
-  | "UNPAVED";
+  "HIGHWAY" | "ARTERIAL" | "URBAN" | "RURAL" | "FERRY" | "TOLL" | "UNPAVED";
 
 /**
  * Raw route candidate returned by a RoutingProvider before suitability assessment.
@@ -196,8 +179,7 @@ export interface RoutingProviderFailure {
 }
 
 export type RoutingProviderResponse =
-  | RoutingProviderSuccess
-  | RoutingProviderFailure;
+  RoutingProviderSuccess | RoutingProviderFailure;
 
 /**
  * Provider abstraction allowing OSRM, Google/Mapbox/Valhalla, or simulated fixture providers
@@ -217,6 +199,8 @@ export interface RouteSuitabilityConstraints {
   maxTravelDurationMinutes?: number | null;
   requiresColdChain?: boolean;
   maxColdChainTransitMinutes?: number | null;
+  /** Preparation + loading + receiving duration for the complete cold-chain check. */
+  nonTravelMinutes?: number | null;
   maxDetourRatio?: number | null;
   restrictedRoadClasses?: RouteRoadClass[];
   /**
@@ -226,10 +210,7 @@ export interface RouteSuitabilityConstraints {
 }
 
 export type RouteSuitabilityStatus =
-  | "SUITABLE"
-  | "SUITABLE_WITH_WARNINGS"
-  | "UNSUITABLE"
-  | "UNKNOWN";
+  "SUITABLE" | "SUITABLE_WITH_WARNINGS" | "UNSUITABLE" | "UNKNOWN";
 
 export type RouteSuitabilityReasonCode =
   | "ROUTE_UNAVAILABLE"
@@ -239,6 +220,7 @@ export type RouteSuitabilityReasonCode =
   | "EXCEEDS_MAX_ROAD_DISTANCE"
   | "EXCEEDS_MAX_TRAVEL_DURATION"
   | "EXCEEDS_MAX_COLD_CHAIN_TRANSIT"
+  | "COLD_CHAIN_DURATION_UNVERIFIED"
   | "HIGH_DETOUR_RATIO"
   | "RESTRICTED_ROAD_CLASS"
   | "SIMULATED_ROUTE_FALLBACK"
@@ -331,9 +313,7 @@ export interface RouteCacheStore {
 }
 
 export type RouteSelectionStrategy =
-  | "SUITABILITY_THEN_FASTEST"
-  | "FASTEST"
-  | "SHORTEST_DISTANCE";
+  "SUITABILITY_THEN_FASTEST" | "FASTEST" | "SHORTEST_DISTANCE";
 
 export interface RouteResolutionOptions {
   transportProfile?: TransportProfile;

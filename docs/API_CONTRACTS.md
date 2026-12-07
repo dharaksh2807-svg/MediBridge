@@ -83,6 +83,7 @@ type RouteDTO = {
   straightLineDistanceKm: number | null; roadDistanceKm: number | null;
   travelDurationMinutes: number | null;
   source: "OSRM" | "OTHER_PROVIDER" | "CACHE" | "SIMULATED" | "UNAVAILABLE";
+  originalSource?: "OSRM" | "OTHER_PROVIDER" | "SIMULATED" | null;
   retrievedAt: ISODateTime | null;
 };
 

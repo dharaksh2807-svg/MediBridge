@@ -18,12 +18,14 @@
  * 14. Return structured rejection reasons, ranking factors, and explanation codes.
  */
 
+import { z } from "zod";
 import type { Quantity, UUID } from "@/contracts/dto";
+import { extractFacilityDateFromTimestamp } from "../forecasting/date-utils";
 import {
   isFacilityActive,
   validateFacilityEligibility,
   validateMedicineCompatibility,
-  validateStorageAndHandlingCompatibility,
+  assessStorageAndHandlingCompatibility,
 } from "./compatibility";
 import {
   createRedistributionConfig,
@@ -34,7 +36,6 @@ import {
   computeAuthoritativeUsableQuantity,
   evaluateDonorInventoryAndSurplus,
   evaluateRecipientNeedAtArrival,
-  extractUtcIsoDate,
 } from "./inventory-surplus";
 import { rankEligibleDonors } from "./ranking";
 import {
@@ -56,6 +57,28 @@ import type {
   StructuredRejection,
   UrgencyTier,
 } from "./types";
+
+const quantitySchema = z
+  .number()
+  .int()
+  .nonnegative()
+  .max(Number.MAX_SAFE_INTEGER);
+const recipientSafetySchema = z.object({
+  currentUsableStock: quantitySchema,
+  targetStockQuantity: quantitySchema,
+  safetyStockQuantity: quantitySchema,
+  averageDailyUsage: z.number().nullable(),
+  minRemainingShelfLifeDays: z.number().nonnegative().nullable(),
+  urgencyTier: z
+    .enum(["CRITICAL_IMMINENT", "HIGH", "MODERATE", "LOW"])
+    .optional(),
+  emergencyPriorityScore: z.number().optional(),
+});
+const donorSafetySchema = z.object({
+  safetyStockQuantity: quantitySchema,
+  donorReviewPeriodDays: quantitySchema.optional(),
+  averageDailyUsage: z.number().nullable(),
+});
 
 const URGENCY_TIER_ORDER: Readonly<Record<UrgencyTier, number>> = {
   CRITICAL_IMMINENT: 0,
@@ -116,13 +139,13 @@ function evaluateSingleDonorCandidate(params: {
   );
 
   // Hard Constraint Group C: Storage, cold-chain, handling compatibility (Responsibility 11)
-  rejections.push(
-    ...validateStorageAndHandlingCompatibility(
-      recipient.medicine,
-      recipient.facility,
-      donor.transportProfile,
-    ),
+  const capabilityAssessment = assessStorageAndHandlingCompatibility(
+    recipient.medicine,
+    recipient.facility,
+    donor.transportProfile,
   );
+  rejections.push(...capabilityAssessment.rejections);
+  explanations.push(...capabilityAssessment.explanations);
 
   // Hard Constraint Group D: Route, ETA, cold-chain transit limit, delivery deadline (Responsibilities 11 & 12)
   const transportAssessment = evaluateTransportAndDeadline({
@@ -173,12 +196,18 @@ function evaluateSingleDonorCandidate(params: {
     donorSurplusQuantity: inventoryAssessment.inventory.donorSurplusQuantity,
     recipientNeedQuantity: recipientNeedAssessment.need.recipientNeedQuantity,
     arrivalDaysFromAsOf: recipientNeedAssessment.need.arrivalDaysFromAsOf,
+    expectedArrivalAt: transportAssessment.transport.expectedArrivalAt ?? asOf,
     recipient,
     maxUnitsPerTrip: donor.transportProfile?.maxUnitsPerTrip ?? null,
     minTransferQuantity: config.minTransferQuantity,
   });
   rejections.push(...allocation.rejections);
   explanations.push(...allocation.explanations);
+
+  const requiresHumanReview =
+    allocation.requiresHumanReview ||
+    transportAssessment.requiresHumanReview ||
+    capabilityAssessment.requiresHumanReview;
 
   const allExcludedBatches = [
     ...inventoryAssessment.excludedBatches,
@@ -198,6 +227,7 @@ function evaluateSingleDonorCandidate(params: {
     route: transportAssessment.route,
     transportProfile: donor.transportProfile,
     transferQuantity: effectiveTransferQty,
+    totalEtaMinutes: transportAssessment.transport.totalEtaMinutes,
   });
   explanations.push(...costAssessment.explanations);
 
@@ -243,13 +273,15 @@ function evaluateSingleDonorCandidate(params: {
       message: `Donor ${donor.facility.code} passed all hard constraints with transferable quantity ${effectiveTransferQty} units.`,
       metrics: {
         transferQuantity: effectiveTransferQty,
-        requiresHumanReview: allocation.requiresHumanReview,
+        requiresHumanReview,
       },
     });
   }
 
   const finalExplanations = dedupeExplanations(explanations);
-  const rejectionCodes = Array.from(new Set(finalRejections.map((r) => r.code)));
+  const rejectionCodes = Array.from(
+    new Set(finalRejections.map((r) => r.code)),
+  );
   const explanationCodes = Array.from(
     new Set(finalExplanations.map((e) => e.code)),
   );
@@ -261,10 +293,10 @@ function evaluateSingleDonorCandidate(params: {
     feasible,
     feasibilityStatus: !feasible
       ? "REJECTED"
-      : allocation.requiresHumanReview
+      : requiresHumanReview
         ? "ELIGIBLE_REQUIRES_HUMAN_REVIEW"
         : "ELIGIBLE",
-    requiresHumanReview: feasible ? allocation.requiresHumanReview : false,
+    requiresHumanReview: feasible ? requiresHumanReview : false,
     transferQuantity: effectiveTransferQty,
     cappedByVehicleCapacity: allocation.cappedByVehicleCapacity,
     recipientNeed: recipientNeedAssessment.need,
@@ -298,6 +330,21 @@ export function evaluateRedistributionForRecipient(
 
   if (Number.isNaN(Date.parse(asOf))) {
     throw new Error(`Invalid asOf timestamp: "${asOf}"`);
+  }
+
+  z.iso.datetime({ offset: true }).parse(asOf);
+  recipientSafetySchema.parse(recipient);
+  const donorIds = new Set<string>();
+  const batchIds = new Set<string>();
+  for (const donor of candidateDonors) {
+    donorSafetySchema.parse(donor);
+    if (donorIds.has(donor.facility.id))
+      throw new Error("Duplicate candidate donor.");
+    donorIds.add(donor.facility.id);
+    for (const batch of donor.batches) {
+      if (batchIds.has(batch.id)) throw new Error("Duplicate donor batch.");
+      batchIds.add(batch.id);
+    }
   }
 
   const baselineNeedCheck = evaluateRecipientNeedAtArrival(
@@ -335,7 +382,8 @@ export function evaluateRedistributionForRecipient(
       alreadyStockedOut,
       stockoutRescueMode,
       requiresHumanReview: false,
-      baselineRecipientNeedQuantity: baselineNeedCheck.need.recipientNeedQuantity,
+      baselineRecipientNeedQuantity:
+        baselineNeedCheck.need.recipientNeedQuantity,
       bestTransferQuantity: 0,
       totalAvailableTransferQuantityAcrossEligibleDonors: 0,
       eligibleDonors: [],
@@ -366,7 +414,8 @@ export function evaluateRedistributionForRecipient(
       alreadyStockedOut,
       stockoutRescueMode,
       requiresHumanReview: false,
-      baselineRecipientNeedQuantity: baselineNeedCheck.need.recipientNeedQuantity,
+      baselineRecipientNeedQuantity:
+        baselineNeedCheck.need.recipientNeedQuantity,
       bestTransferQuantity: 0,
       totalAvailableTransferQuantityAcrossEligibleDonors: 0,
       eligibleDonors: [],
@@ -496,8 +545,8 @@ export function evaluateMultiRecipientRedistribution(
     const tierA = URGENCY_TIER_ORDER[a.urgencyTier ?? "LOW"];
     const tierB = URGENCY_TIER_ORDER[b.urgencyTier ?? "LOW"];
     if (tierA !== tierB) return tierA - tierB;
-    const scoreA = a.emergencyPriorityScore ?? 0;
-    const scoreB = b.emergencyPriorityScore ?? 0;
+    const scoreA = Math.min(1, Math.max(0, a.emergencyPriorityScore ?? 0));
+    const scoreB = Math.min(1, Math.max(0, b.emergencyPriorityScore ?? 0));
     if (scoreA !== scoreB) return scoreB - scoreA;
     return a.facility.id.localeCompare(b.facility.id);
   });
@@ -511,7 +560,9 @@ export function evaluateMultiRecipientRedistribution(
     const currentDonors: CandidateDonorInput[] = donorPool.map((donor) => {
       const pairKey = `${donor.facility.id}->${recipient.facility.id}`;
       const route =
-        routeMatrix && pairKey in routeMatrix ? routeMatrix[pairKey] : donor.route;
+        routeMatrix && pairKey in routeMatrix
+          ? routeMatrix[pairKey]
+          : donor.route;
       const transportProfile =
         transportProfileMatrix && pairKey in transportProfileMatrix
           ? transportProfileMatrix[pairKey]
@@ -557,7 +608,10 @@ export function evaluateMultiRecipientRedistribution(
       allocatedTransferQuantity = selectedDonor.transferQuantity;
       for (const alloc of selectedDonor.batchAllocations) {
         const prev = workingReservedByBatchId.get(alloc.batchId) ?? 0;
-        workingReservedByBatchId.set(alloc.batchId, prev + alloc.allocatedQuantity);
+        workingReservedByBatchId.set(
+          alloc.batchId,
+          prev + alloc.allocatedQuantity,
+        );
       }
       if (orderedRecipients.length > 1) {
         contentionAdjusted = true;
@@ -590,9 +644,11 @@ export function evaluateMultiRecipientRedistribution(
 
   // Compute remaining usable quantity per donor batch for auditability.
   const remainingDonorBatchUsable: Record<UUID, Quantity> = {};
-  const fallbackAsOfDate = extractUtcIsoDate(asOf);
   for (const donor of donorPool) {
-    const donorAsOfDate = donor.asOfFacilityDate ?? fallbackAsOfDate;
+    const donorAsOfDate = extractFacilityDateFromTimestamp(
+      asOf,
+      donor.facility.timezone,
+    );
     for (const batch of donor.batches) {
       const updatedReserved =
         workingReservedByBatchId.get(batch.id) ?? batch.reservedQuantity;

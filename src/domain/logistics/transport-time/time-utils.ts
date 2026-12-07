@@ -176,7 +176,8 @@ export function resolveInjectedAsOf(
   return {
     valid: false,
     raw: undefined,
-    reason: "An injected `asOf` timestamp or `clock` is required for deterministic evaluation.",
+    reason:
+      "An injected `asOf` timestamp or `clock` is required for deterministic evaluation.",
   };
 }
 
@@ -192,7 +193,8 @@ export function addMinutesToEpoch(
   if (!Number.isFinite(targetMs)) {
     return null;
   }
-  return new Date(targetMs).toISOString();
+  const target = new Date(targetMs);
+  return Number.isFinite(target.getTime()) ? target.toISOString() : null;
 }
 
 /** Returns `(laterEpochMs - earlierEpochMs)` in minutes, deterministically rounded. */
@@ -204,8 +206,6 @@ export function diffMinutes(
 }
 
 /** Validates whether a duration value is a non-negative finite number. */
-export function isValidNonNegativeDuration(
-  value: unknown,
-): value is number {
+export function isValidNonNegativeDuration(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value) && value >= 0;
 }

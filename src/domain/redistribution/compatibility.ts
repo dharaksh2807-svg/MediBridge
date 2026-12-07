@@ -7,6 +7,7 @@ import type {
   FacilityProfile,
   MedicineSpecification,
   StructuredRejection,
+  StructuredExplanation,
   TransportPricingProfileInput,
 } from "./types";
 
@@ -24,7 +25,10 @@ const COLD_CHAIN_KEYWORDS = [
 ] as const;
 
 export function normalizeToken(value: string): string {
-  return value.trim().toUpperCase().replace(/[\s-]+/g, "_");
+  return value
+    .trim()
+    .toUpperCase()
+    .replace(/[\s-]+/g, "_");
 }
 
 export function normalizeStrength(value: string): string {
@@ -34,7 +38,11 @@ export function normalizeStrength(value: string): string {
 export function isColdChainToken(requirement: string): boolean {
   const token = normalizeToken(requirement);
   return COLD_CHAIN_KEYWORDS.some(
-    (keyword) => token === keyword || token.includes("COLD") || token.includes("REFRIG") || token.includes("FROZEN"),
+    (keyword) =>
+      token === keyword ||
+      token.includes("COLD") ||
+      token.includes("REFRIG") ||
+      token.includes("FROZEN"),
   );
 }
 
@@ -190,18 +198,48 @@ function capabilitiesSatisfyRequirement(
  * Responsibility 11 (storage & cold-chain hard constraints):
  * Validates cold-chain, storage, and handling compatibility across transport and recipient.
  */
-export function validateStorageAndHandlingCompatibility(
+export function assessStorageAndHandlingCompatibility(
   medicine: MedicineSpecification,
   recipientFacility: FacilityProfile,
   transportProfile: TransportPricingProfileInput | null,
-): readonly StructuredRejection[] {
+) {
   const rejections: StructuredRejection[] = [];
+  const explanations: StructuredExplanation[] = [];
   const requiresColdChain = medicineRequiresColdChain(medicine);
   const activeStorageReqs = medicine.storageRequirements.filter(
     (req) => normalizeToken(req) !== "NONE",
   );
 
   // 1. Cold-chain support on transport profile is a hard constraint.
+  if (
+    activeStorageReqs.length > 0 &&
+    transportProfile?.supportedStorageCapabilities === undefined
+  ) {
+    explanations.push({
+      code: "STORAGE_CAPABILITY_UNVERIFIED",
+      category: "TRANSPORT_COLD_CHAIN",
+      severity: "HIGH",
+      message:
+        "Transport storage capabilities are unverified. Human review is required.",
+    });
+  }
+  const hasHandlingRestrictions = (medicine.handlingRestrictions ?? []).some(
+    (value) => normalizeToken(value) !== "NONE",
+  );
+  if (
+    hasHandlingRestrictions &&
+    (transportProfile?.supportedHandlingCapabilities === undefined ||
+      recipientFacility.handlingCapabilities === undefined)
+  ) {
+    explanations.push({
+      code: "HANDLING_CAPABILITY_UNVERIFIED",
+      category: "TRANSPORT_COLD_CHAIN",
+      severity: "HIGH",
+      message:
+        "Required handling capabilities are unverified. Human review is required.",
+    });
+  }
+
   if (requiresColdChain) {
     if (!transportProfile || !transportProfile.supportsColdChain) {
       rejections.push({
@@ -210,7 +248,8 @@ export function validateStorageAndHandlingCompatibility(
         message: `Medicine ${medicine.canonicalCode} requires cold-chain transport, but ${transportProfile ? `transport profile "${transportProfile.name}" does not support cold chain` : "no cold-chain transport profile is available"}.`,
         metrics: {
           requiresColdChain: true,
-          transportSupportsColdChain: transportProfile?.supportsColdChain ?? false,
+          transportSupportsColdChain:
+            transportProfile?.supportsColdChain ?? false,
         },
       });
     }
@@ -315,5 +354,22 @@ export function validateStorageAndHandlingCompatibility(
     }
   }
 
-  return rejections;
+  return {
+    rejections,
+    explanations,
+    requiresHumanReview: explanations.length > 0,
+  };
+}
+
+/** Compatibility entry point retained for existing pure callers. */
+export function validateStorageAndHandlingCompatibility(
+  medicine: MedicineSpecification,
+  recipientFacility: FacilityProfile,
+  transportProfile: TransportPricingProfileInput | null,
+): readonly StructuredRejection[] {
+  return assessStorageAndHandlingCompatibility(
+    medicine,
+    recipientFacility,
+    transportProfile,
+  ).rejections;
 }

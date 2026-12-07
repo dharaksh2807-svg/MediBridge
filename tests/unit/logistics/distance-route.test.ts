@@ -326,17 +326,18 @@ describe("Phase 3A — Route Suitability Evaluation", () => {
     });
 
     // DEMO-B -> DEMO-A has 2 simulated routes:
-    // 1) primary: 18.4 km, 34 min, [ARTERIAL, URBAN]
+    // 1) primary: 4.5 km, 14 min, [ARTERIAL, URBAN]
     // 2) bypass:  22.8 km, 31 min, [HIGHWAY, TOLL]
     // If TOLL is restricted, SUITABILITY_THEN_FASTEST must rank the non-toll arterial route first!
     const restrictedTollResult = await service.resolveRoute(
-      FACILITY_B,
+      { ...FACILITY_B, latitude: 23.28, longitude: 77.39 },
       FACILITY_A,
       {
         constraints: {
           restrictedRoadClasses: ["TOLL"],
           requiresColdChain: true,
           maxColdChainTransitMinutes: 45,
+          nonTravelMinutes: 0,
         },
         selectionStrategy: "SUITABILITY_THEN_FASTEST",
       },
@@ -359,13 +360,17 @@ describe("Phase 3A — Route Suitability Evaluation", () => {
       restrictedTollResult.alternatives[0].suitability.reasonCodes,
     ).toContain("RESTRICTED_ROAD_CLASS");
 
-    // When maxColdChainTransitMinutes = 20, both routes fail cold-chain constraint
-    const coldChainFail = await service.resolveRoute(FACILITY_B, FACILITY_A, {
-      constraints: {
-        requiresColdChain: true,
-        maxColdChainTransitMinutes: 20,
+    // When maxColdChainTransitMinutes = 10, both routes fail cold-chain constraint
+    const coldChainFail = await service.resolveRoute(
+      { ...FACILITY_B, latitude: 23.28, longitude: 77.39 },
+      FACILITY_A,
+      {
+        constraints: {
+          requiresColdChain: true,
+          maxColdChainTransitMinutes: 10,
+        },
       },
-    });
+    );
     expect(coldChainFail.suitability.feasible).toBe(false);
     expect(coldChainFail.suitability.status).toBe("UNSUITABLE");
     expect(coldChainFail.suitability.reasonCodes).toContain(
@@ -457,12 +462,15 @@ describe("Phase 3A — Routing Provider Failure & Simulated Fallback", () => {
       clock: () => FIXED_AS_OF,
     });
 
-    const result = await service.resolveRoute(FACILITY_C, FACILITY_A);
+    const result = await service.resolveRoute(
+      { ...FACILITY_C, latitude: 23.25, longitude: 77.45 },
+      FACILITY_A,
+    );
 
     expect(result.failure).toBeNull();
     expect(result.straightLineDistanceKm).not.toBeNull();
-    expect(result.roadDistanceKm).toBe(42.6);
-    expect(result.travelDurationMinutes).toBe(68);
+    expect(result.roadDistanceKm).toBe(5.6);
+    expect(result.travelDurationMinutes).toBe(18);
     expect(result.sourceMetadata.dtoSource).toBe("SIMULATED");
     expect(result.sourceMetadata.resultType).toBe("SIMULATED");
     expect(result.sourceMetadata.isSimulated).toBe(true);
@@ -523,7 +531,9 @@ describe("Phase 3A — Routing Provider Failure & Simulated Fallback", () => {
     expect(result.failure?.code).toBe("PROVIDER_TIMEOUT");
     expect(result.providerAttempts).toHaveLength(2);
     expect(result.providerAttempts[0]?.failureCode).toBe("PROVIDER_TIMEOUT");
-    expect(result.providerAttempts[1]?.failureCode).toBe("NO_SIMULATED_FIXTURE");
+    expect(result.providerAttempts[1]?.failureCode).toBe(
+      "NO_SIMULATED_FIXTURE",
+    );
   });
 
   it("handles HTTP 429 rate-limit and missing facility coordinates cleanly", async () => {
@@ -544,7 +554,10 @@ describe("Phase 3A — Routing Provider Failure & Simulated Fallback", () => {
       clock: () => FIXED_AS_OF,
     });
 
-    const rateLimited = await service.resolveRoute(FACILITY_B, FACILITY_A);
+    const rateLimited = await service.resolveRoute(
+      { ...FACILITY_B, latitude: 23.28, longitude: 77.39 },
+      FACILITY_A,
+    );
     expect(rateLimited.failure?.code).toBe("PROVIDER_RATE_LIMITED");
     expect(rateLimited.failure?.retryable).toBe(true);
     expect(rateLimited.roadDistanceKm).toBeNull();

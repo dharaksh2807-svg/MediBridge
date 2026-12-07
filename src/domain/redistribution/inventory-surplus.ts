@@ -16,6 +16,10 @@
  */
 
 import type { Quantity, UUID } from "@/contracts/dto";
+import {
+  extractFacilityDateFromTimestamp,
+  parseIsoDateUtc,
+} from "../forecasting/date-utils";
 import type {
   BatchAllocationPlan,
   CandidateDonorInput,
@@ -31,7 +35,6 @@ import type {
 } from "./types";
 
 const MS_PER_DAY = 86_400_000;
-const ISO_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
 export function extractUtcIsoDate(isoDateTime: string): ISODate {
   const parsed = Date.parse(isoDateTime);
@@ -42,16 +45,11 @@ export function extractUtcIsoDate(isoDateTime: string): ISODate {
 }
 
 export function parseIsoDateUtcMs(isoDate: ISODate, fieldName: string): number {
-  if (!ISO_DATE_PATTERN.test(isoDate)) {
-    throw new Error(
-      `Invalid ISO calendar date (YYYY-MM-DD) for ${fieldName}: "${isoDate}"`,
-    );
+  try {
+    return parseIsoDateUtc(isoDate);
+  } catch {
+    throw new Error(`Invalid calendar date for ${fieldName}: "${isoDate}"`);
   }
-  const ms = Date.parse(`${isoDate}T00:00:00.000Z`);
-  if (Number.isNaN(ms)) {
-    throw new Error(`Unparseable ISO date for ${fieldName}: "${isoDate}"`);
-  }
-  return ms;
 }
 
 export function daysBetweenIsoDates(
@@ -88,7 +86,10 @@ export function computeAuthoritativeUsableQuantity(
   if (!isValidBatchBuckets(batch)) {
     return 0;
   }
-  if (batch.qualityStatus !== "RELEASED" || batch.expiryDate < asOfFacilityDate) {
+  if (
+    batch.qualityStatus !== "RELEASED" ||
+    batch.expiryDate < asOfFacilityDate
+  ) {
     return 0;
   }
   return (
@@ -149,9 +150,15 @@ export function evaluateDonorInventoryAndSurplus(
   if (Number.isNaN(asOfMs)) {
     throw new Error(`Invalid asOf timestamp: "${asOf}"`);
   }
-  const asOfDate = donor.asOfFacilityDate ?? extractUtcIsoDate(asOf);
+  const asOfDate = extractFacilityDateFromTimestamp(
+    asOf,
+    donor.facility.timezone,
+  );
   const reviewPeriodDays =
     donor.donorReviewPeriodDays ?? config.defaultDonorReviewPeriodDays;
+
+  if (!Number.isSafeInteger(reviewPeriodDays) || reviewPeriodDays < 0)
+    throw new Error("Invalid donor review period.");
 
   const excludedBatches: ExcludedDonorBatch[] = [];
   const explanations: StructuredExplanation[] = [];
@@ -173,6 +180,23 @@ export function evaluateDonorInventoryAndSurplus(
   }> = [];
 
   for (const batch of donor.batches) {
+    if (
+      batch.facilityId !== donor.facility.id ||
+      batch.medicineId !== donor.medicine.id ||
+      (batch.medicineSpec &&
+        (batch.medicineSpec.id !== donor.medicine.id ||
+          batch.medicineSpec.strength !== donor.medicine.strength ||
+          batch.medicineSpec.dosageForm !== donor.medicine.dosageForm))
+    ) {
+      excludedBatches.push({
+        batchId: batch.id,
+        batchNumber: batch.batchNumber,
+        expiryDate: batch.expiryDate,
+        reasonCode: "MEDICINE_IDENTITY_MISMATCH",
+        message: "Batch identity does not match the donor inventory.",
+      });
+      continue;
+    }
     if (!isValidBatchBuckets(batch)) {
       excludedBatches.push({
         batchId: batch.id,
@@ -239,7 +263,10 @@ export function evaluateDonorInventoryAndSurplus(
 
     const usable = computeAuthoritativeUsableQuantity(batch, asOfDate);
     if (usable <= 0) {
-      if (batch.quarantinedQuantity > 0 && batch.quarantinedQuantity >= batch.physicalQuantity) {
+      if (
+        batch.quarantinedQuantity > 0 &&
+        batch.quarantinedQuantity >= batch.physicalQuantity
+      ) {
         unreleasedOrQuarantinedCount += 1;
       }
       excludedBatches.push({
@@ -431,7 +458,16 @@ export function evaluateDonorInventoryAndSurplus(
     }
     if (inbound.remainingQuantity <= 0) continue;
     const arrMs = Date.parse(inbound.expectedArrivalAt);
-    if (Number.isNaN(arrMs)) continue;
+    if (Number.isNaN(arrMs) || arrMs < asOfMs) {
+      explanations.push({
+        code: "OVERDUE_INBOUND_EXCLUDED",
+        category: "INVENTORY_SAFETY_STOCK",
+        severity: "HIGH",
+        message:
+          "Overdue or invalid unreceived donor inbound supply was excluded.",
+      });
+      continue;
+    }
     const dayOffset = Math.max(0, Math.ceil((arrMs - asOfMs) / MS_PER_DAY));
     if (dayOffset <= reviewPeriodDays) {
       donorConfirmedInboundByDay.set(
@@ -454,7 +490,8 @@ export function evaluateDonorInventoryAndSurplus(
 
   if (!hasSufficientDemand) {
     usedInsufficientDemandFallback = true;
-    minProjectedDonorStockOverHorizon = effectiveUsableAfterExternalReservations;
+    minProjectedDonorStockOverHorizon =
+      effectiveUsableAfterExternalReservations;
     explanations.push({
       code: "DONOR_DEMAND_DATA_LIMITED",
       category: "INVENTORY_SAFETY_STOCK",
@@ -467,17 +504,18 @@ export function evaluateDonorInventoryAndSurplus(
     });
   } else {
     // Daily FEFO projection over [0, reviewPeriodDays], expiring buckets when expiryDay < projectionDay.
-    const simBuckets: Array<{ qty: number; expiresOnDay: number }> = fefoBatches
-      .filter((b) => b.usableAfterExternalReservations > 0)
-      .map((b) => ({
-        qty: b.usableAfterExternalReservations,
-        expiresOnDay: b.daysUntilExpiry,
-      }));
+    const simBuckets: Array<{ qty: number; expiryDate: string | null }> =
+      fefoBatches
+        .filter((b) => b.usableAfterExternalReservations > 0)
+        .map((b) => ({
+          qty: b.usableAfterExternalReservations,
+          expiryDate: b.batch.expiryDate,
+        }));
 
     // Day 0 inbound arriving immediately at asOf (if any).
     const day0Inbound = donorConfirmedInboundByDay.get(0) ?? 0;
     if (day0Inbound > 0) {
-      simBuckets.push({ qty: day0Inbound, expiresOnDay: Number.POSITIVE_INFINITY });
+      simBuckets.push({ qty: day0Inbound, expiryDate: null });
     }
 
     const donorAdu = donor.averageDailyUsage!;
@@ -486,7 +524,14 @@ export function evaluateDonorInventoryAndSurplus(
     for (let day = 1; day <= reviewPeriodDays; day += 1) {
       // 1. Expire buckets whose expiryDay < projectionDay.
       for (const bucket of simBuckets) {
-        if (bucket.expiresOnDay < day) {
+        if (
+          bucket.expiryDate !== null &&
+          bucket.expiryDate <
+            extractFacilityDateFromTimestamp(
+              new Date(asOfMs + day * MS_PER_DAY).toISOString(),
+              donor.facility.timezone,
+            )
+        ) {
           bucket.qty = 0;
         }
       }
@@ -496,7 +541,7 @@ export function evaluateDonorInventoryAndSurplus(
       if (inboundQty > 0) {
         simBuckets.push({
           qty: inboundQty,
-          expiresOnDay: Number.POSITIVE_INFINITY,
+          expiryDate: null,
         });
       }
 
@@ -619,7 +664,6 @@ export function evaluateRecipientNeedAtArrival(
     });
   }
 
-  let confirmedInboundByArrival = 0;
   let excludedUnconfirmedInbound = 0;
   for (const inbound of recipient.confirmedInbound ?? []) {
     if (!inbound.isConfirmed) {
@@ -628,8 +672,14 @@ export function evaluateRecipientNeedAtArrival(
     }
     if (inbound.remainingQuantity <= 0) continue;
     const inbMs = Date.parse(inbound.expectedArrivalAt);
-    if (!Number.isNaN(inbMs) && inbMs <= arrivalMs) {
-      confirmedInboundByArrival += inbound.remainingQuantity;
+    if (!Number.isFinite(inbMs) || inbMs < asOfMs) {
+      explanations.push({
+        code: "OVERDUE_INBOUND_EXCLUDED",
+        category: "RECIPIENT_NEED",
+        severity: "HIGH",
+        message:
+          "Overdue or invalid unreceived recipient inbound supply was excluded.",
+      });
     }
   }
 
@@ -650,14 +700,33 @@ export function evaluateRecipientNeedAtArrival(
       ? recipient.averageDailyUsage
       : 0;
 
-  const projectedDemandUntilArrival = recipientAdu * arrivalDaysFromAsOf;
+  let stock = recipient.currentUsableStock;
+  let cursorMs = asOfMs;
+  const arrivals = (recipient.confirmedInbound ?? [])
+    .filter(
+      (inbound) =>
+        inbound.isConfirmed &&
+        Number.isFinite(inbound.remainingQuantity) &&
+        inbound.remainingQuantity > 0 &&
+        Date.parse(inbound.expectedArrivalAt) >= asOfMs &&
+        Date.parse(inbound.expectedArrivalAt) <= arrivalMs,
+    )
+    .sort(
+      (a, b) =>
+        Date.parse(a.expectedArrivalAt) - Date.parse(b.expectedArrivalAt),
+    );
+  for (const inbound of arrivals) {
+    const inboundMs = Date.parse(inbound.expectedArrivalAt);
+    stock =
+      Math.max(
+        0,
+        stock - (recipientAdu * (inboundMs - cursorMs)) / MS_PER_DAY,
+      ) + inbound.remainingQuantity;
+    cursorMs = inboundMs;
+  }
   const projectedStockAtArrival = Math.max(
     0,
-    Math.floor(
-      recipient.currentUsableStock +
-        confirmedInboundByArrival -
-        projectedDemandUntilArrival,
-    ),
+    Math.floor(stock - (recipientAdu * (arrivalMs - cursorMs)) / MS_PER_DAY),
   );
 
   const recipientNeedQuantity = Math.max(
@@ -698,6 +767,7 @@ export function allocateTransferableBatchesFEFO(params: {
   readonly donorSurplusQuantity: Quantity;
   readonly recipientNeedQuantity: Quantity;
   readonly arrivalDaysFromAsOf: number;
+  readonly expectedArrivalAt?: string;
   readonly recipient: RecipientRequirementInput;
   readonly maxUnitsPerTrip: number | null;
   readonly minTransferQuantity: number;
@@ -707,6 +777,7 @@ export function allocateTransferableBatchesFEFO(params: {
     donorSurplusQuantity,
     recipientNeedQuantity,
     arrivalDaysFromAsOf,
+    expectedArrivalAt,
     recipient,
     maxUnitsPerTrip,
     minTransferQuantity,
@@ -717,7 +788,10 @@ export function allocateTransferableBatchesFEFO(params: {
   const rejections: StructuredRejection[] = [];
   const explanations: StructuredExplanation[] = [];
 
-  if (maxUnitsPerTrip !== null && (!Number.isInteger(maxUnitsPerTrip) || maxUnitsPerTrip <= 0)) {
+  if (
+    maxUnitsPerTrip !== null &&
+    (!Number.isInteger(maxUnitsPerTrip) || maxUnitsPerTrip <= 0)
+  ) {
     rejections.push({
       code: "INVALID_VEHICLE_CAPACITY",
       category: "TRANSPORT_COLD_CHAIN",
@@ -790,9 +864,18 @@ export function allocateTransferableBatchesFEFO(params: {
   for (const candidate of fefoBatches) {
     if (candidate.usableAfterExternalReservations <= 0) continue;
 
-    const remainingShelfLifeAtArrivalDays =
-      Math.round((candidate.daysUntilExpiry - arrivalDaysFromAsOf) * 10_000) /
-      10_000;
+    const remainingShelfLifeAtArrivalDays = Math.max(
+      0,
+      (expectedArrivalAt !== undefined
+        ? daysBetweenIsoDates(
+            candidate.batch.expiryDate,
+            extractFacilityDateFromTimestamp(
+              expectedArrivalAt,
+              recipient.facility.timezone,
+            ),
+          )
+        : candidate.daysUntilExpiry - Math.floor(arrivalDaysFromAsOf)) + 1,
+    );
 
     if (remainingShelfLifeAtArrivalDays <= 0) {
       shelfLifeRejectedCount += 1;
@@ -801,7 +884,7 @@ export function allocateTransferableBatchesFEFO(params: {
         batchNumber: candidate.batch.batchNumber,
         expiryDate: candidate.batch.expiryDate,
         reasonCode: "BATCH_INSUFFICIENT_SHELF_LIFE_EXCLUDED",
-        message: `Batch ${candidate.batch.batchNumber} would expire before or on arrival (${remainingShelfLifeAtArrivalDays}d remaining).`,
+        message: `Batch ${candidate.batch.batchNumber} would expire before arrival (${remainingShelfLifeAtArrivalDays}d remaining).`,
       });
       continue;
     }
@@ -828,8 +911,14 @@ export function allocateTransferableBatchesFEFO(params: {
     let cappedByRecipientConsumption = false;
 
     if (recipientAdu !== null) {
-      const consumableBeforeExpiry = Math.floor(
-        remainingShelfLifeAtArrivalDays * recipientAdu,
+      const alreadyAllocated = batchAllocations.reduce(
+        (sum, allocation) => sum + allocation.allocatedQuantity,
+        0,
+      );
+      const consumableBeforeExpiry = Math.max(
+        0,
+        Math.floor(remainingShelfLifeAtArrivalDays * recipientAdu) -
+          alreadyAllocated,
       );
       if (consumableBeforeExpiry < batchCap) {
         batchCap = consumableBeforeExpiry;
@@ -898,7 +987,8 @@ export function allocateTransferableBatchesFEFO(params: {
         message: `No donor batches satisfy recipient post-delivery shelf-life requirement (${recipient.minRemainingShelfLifeDays ?? "unconfigured"}d).`,
         metrics: {
           shelfLifeRejectedCount,
-          minRemainingShelfLifeDays: recipient.minRemainingShelfLifeDays ?? null,
+          minRemainingShelfLifeDays:
+            recipient.minRemainingShelfLifeDays ?? null,
         },
       });
     } else if (recipientNeedQuantity <= 0) {

@@ -61,8 +61,14 @@ export function calculateDistanceCost(params: {
   return {
     roadDistanceKm: validDistance,
     ratePerKmMinor: validRate,
-    amountMinor: roundToMinorUnit(exact),
-    exactAmountMinor: roundDecimal(exact, 4),
+    amountMinor:
+      Number.isFinite(exact) && Number.isSafeInteger(Math.round(exact))
+        ? roundToMinorUnit(exact)
+        : null,
+    exactAmountMinor:
+      Number.isFinite(exact) && Math.abs(exact) <= Number.MAX_SAFE_INTEGER
+        ? exact
+        : null,
     provenance: params.provenance,
   };
 }
@@ -196,7 +202,7 @@ export function calculateColdChainCost(params: {
     params.required &&
     validTransit !== null &&
     maxColdChainTransitMinutes !== null &&
-    maxColdChainTransitMinutes > 0
+    maxColdChainTransitMinutes >= 0
   ) {
     transitWithinLimit = validTransit <= maxColdChainTransitMinutes;
   }
@@ -298,7 +304,7 @@ export function calculateAdditionalCharges(params: {
 
   return {
     items: normalizedItems,
-    totalMinor: allValid ? sum : null,
+    totalMinor: allValid && Number.isSafeInteger(sum) ? sum : null,
   };
 }
 
@@ -326,7 +332,11 @@ export function calculateCostPerUnit(params: {
     };
   }
 
-  if (!isFiniteNumber(params.deliveredQuantity) || params.deliveredQuantity < 0) {
+  if (
+    !isFiniteNumber(params.deliveredQuantity) ||
+    !Number.isSafeInteger(params.deliveredQuantity) ||
+    params.deliveredQuantity < 0
+  ) {
     return {
       deliveredQuantity: null,
       costPerUnitMinor: null,
@@ -367,7 +377,11 @@ export function calculateCostPerUnit(params: {
     costPerUnitMinor: roundedMinor,
     exactCostPerUnitMinor: roundDecimal(exactMinor, 4),
     formattedCostPerUnit: params.currency
-      ? formatMinorUnits(roundedMinor, params.currency, params.minorUnitDecimals)
+      ? formatMinorUnits(
+          roundedMinor,
+          params.currency,
+          params.minorUnitDecimals,
+        )
       : null,
     reason: "COMPUTED",
   };

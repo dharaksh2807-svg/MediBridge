@@ -19,7 +19,6 @@ import type {
   TransportTimeReasonCode,
 } from "./types";
 import {
-  MS_PER_MINUTE,
   addMinutesToEpoch,
   diffMinutes,
   isValidNonNegativeDuration,
@@ -32,6 +31,7 @@ export interface DeadlineCalculationParams {
   readonly effectiveDispatchEpochMs: number | null;
   readonly breakdown: TransportTimeBreakdown;
   readonly predictedStockoutAt: string | Date | null;
+  readonly explicitDeliveryDeadlineAt?: string | Date | null;
   readonly safetyBufferMinutes: number | undefined;
   readonly isAlreadyStockedOut?: boolean;
   readonly handlingContext?: ShipmentHandlingContext;
@@ -88,6 +88,7 @@ export function evaluateDeliveryDeadline(
     effectiveDispatchEpochMs,
     breakdown,
     predictedStockoutAt,
+    explicitDeliveryDeadlineAt,
     safetyBufferMinutes,
     isAlreadyStockedOut = false,
     handlingContext,
@@ -143,10 +144,30 @@ export function evaluateDeliveryDeadline(
   let deliveryDeadlineAt: ISODateTime | null = null;
 
   if (stockoutEpochMs !== null && safetyBufferValid) {
-    deliveryDeadlineEpochMs = Math.round(
-      stockoutEpochMs - resolvedSafetyBuffer * MS_PER_MINUTE,
+    deliveryDeadlineAt = addMinutesToEpoch(
+      stockoutEpochMs,
+      -resolvedSafetyBuffer,
     );
-    deliveryDeadlineAt = new Date(deliveryDeadlineEpochMs).toISOString();
+    deliveryDeadlineEpochMs =
+      deliveryDeadlineAt === null ? null : Date.parse(deliveryDeadlineAt);
+  }
+
+  if (explicitDeliveryDeadlineAt != null) {
+    const explicit = parseStrictTimestamp(explicitDeliveryDeadlineAt);
+    if (!explicit.valid) {
+      stockoutInvalid = true;
+      reasons.push({
+        code: "INVALID_STOCKOUT_TIMESTAMP",
+        severity: "HIGH",
+        summary: "Explicit delivery deadline is invalid.",
+      });
+    } else {
+      deliveryDeadlineEpochMs =
+        deliveryDeadlineEpochMs === null
+          ? explicit.epochMs
+          : Math.min(deliveryDeadlineEpochMs, explicit.epochMs);
+      deliveryDeadlineAt = new Date(deliveryDeadlineEpochMs).toISOString();
+    }
   }
 
   // 4. Calculate expected arrival timestamp and uncertainty window
@@ -161,10 +182,12 @@ export function evaluateDeliveryDeadline(
     effectiveDispatchEpochMs !== null &&
     breakdown.totalEtaMinutes !== null
   ) {
-    expectedArrivalEpochMs = Math.round(
-      effectiveDispatchEpochMs + breakdown.totalEtaMinutes * MS_PER_MINUTE,
+    expectedArrivalAt = addMinutesToEpoch(
+      effectiveDispatchEpochMs,
+      breakdown.totalEtaMinutes,
     );
-    expectedArrivalAt = new Date(expectedArrivalEpochMs).toISOString();
+    expectedArrivalEpochMs =
+      expectedArrivalAt === null ? null : Date.parse(expectedArrivalAt);
 
     if (breakdown.minTotalEtaMinutes !== null) {
       earliestAt = addMinutesToEpoch(
@@ -173,10 +196,11 @@ export function evaluateDeliveryDeadline(
       );
     }
     if (breakdown.maxTotalEtaMinutes !== null) {
-      latestEpochMs = Math.round(
-        effectiveDispatchEpochMs + breakdown.maxTotalEtaMinutes * MS_PER_MINUTE,
+      latestAt = addMinutesToEpoch(
+        effectiveDispatchEpochMs,
+        breakdown.maxTotalEtaMinutes,
       );
-      latestAt = new Date(latestEpochMs).toISOString();
+      latestEpochMs = latestAt === null ? null : Date.parse(latestAt);
     }
   }
 
@@ -211,6 +235,18 @@ export function evaluateDeliveryDeadline(
     }
   }
 
+  if (
+    handlingContext?.requiresColdChain &&
+    exceedsColdChainTransitLimit === null
+  ) {
+    reasons.push({
+      code: "COLD_CHAIN_TRANSIT_UNVERIFIED",
+      severity: "HIGH",
+      summary:
+        "Cold-chain duration or limit is missing or invalid. Human review is required.",
+    });
+  }
+
   // 6. Compute deadline margin and pessimistic margin
   const deadlineMarginMinutes =
     deliveryDeadlineEpochMs !== null && expectedArrivalEpochMs !== null
@@ -232,10 +268,11 @@ export function evaluateDeliveryDeadline(
     effectiveDispatchEpochMs === null ||
     !safetyBufferValid ||
     stockoutInvalid ||
+    (stockoutEpochMs !== null && deliveryDeadlineAt === null) ||
     breakdown.totalEtaMinutes === null ||
     expectedArrivalEpochMs === null;
 
-  if (blockingInvalid) {
+  if (blockingInvalid || expectedArrivalEpochMs === null) {
     return {
       deadline: {
         expectedArrivalAt,
@@ -308,7 +345,7 @@ export function evaluateDeliveryDeadline(
   }
 
   // No predicted stockout within planning horizon (IMPLEMENTATION_CONTRACT.md §6)
-  if (stockoutEpochMs === null || deliveryDeadlineEpochMs === null) {
+  if (deliveryDeadlineEpochMs === null) {
     reasons.push({
       code: "NO_PREDICTED_STOCKOUT_DEADLINE",
       severity: "INFO",
@@ -343,7 +380,7 @@ export function evaluateDeliveryDeadline(
   // Standard deadline evaluation (deadlineMarginMinutes is guaranteed non-null)
   const margin = deadlineMarginMinutes as number;
   const arrivesAfterPredictedStockout =
-    expectedArrivalEpochMs > stockoutEpochMs;
+    stockoutEpochMs !== null && expectedArrivalEpochMs > stockoutEpochMs;
 
   if (margin < 0) {
     const lateByMinutes = roundTo(Math.abs(margin), 2);
@@ -359,7 +396,7 @@ export function evaluateDeliveryDeadline(
 
     let lateDeliveryClassification: LateDeliveryClassification =
       "LATE_MODERATE";
-    if (arrivesAfterPredictedStockout) {
+    if (arrivesAfterPredictedStockout && stockoutEpochMs !== null) {
       lateDeliveryClassification = "LATE_CRITICAL_POST_STOCKOUT";
       const minutesAfterStockout = diffMinutes(
         expectedArrivalEpochMs,

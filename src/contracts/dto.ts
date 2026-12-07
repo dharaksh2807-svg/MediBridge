@@ -77,6 +77,8 @@ export type RouteDTO = {
   roadDistanceKm: number | null;
   travelDurationMinutes: number | null;
   source: "OSRM" | "OTHER_PROVIDER" | "CACHE" | "SIMULATED" | "UNAVAILABLE";
+  /** Original provider kind survives cache reads. Omission means unknown provenance. */
+  originalSource?: "OSRM" | "OTHER_PROVIDER" | "SIMULATED" | null;
   retrievedAt: ISODateTime | null;
 };
 

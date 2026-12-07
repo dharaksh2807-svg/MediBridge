@@ -17,7 +17,11 @@
 
 import type { ISODateTime, RouteDTO } from "@/contracts/dto";
 import { buildRouteCacheKey } from "./cache";
-import { calculateStraightLineDistance, roundDistanceKm } from "./haversine";
+import {
+  calculateStraightLineDistance,
+  roundDistanceKm,
+  isRoadDistanceGeographicallyValid,
+} from "./haversine";
 import {
   buildUnavailableRouteSuitability,
   evaluateRouteSuitability,
@@ -97,6 +101,7 @@ function validateProviderRoutes(
   routes: ProviderRouteOption[],
   providerName: string,
   asOf: ISODateTime,
+  minimumRoadDistanceMeters = 0,
 ): RouteFailureDetail | null {
   if (!Array.isArray(routes) || routes.length === 0) {
     return {
@@ -113,12 +118,16 @@ function validateProviderRoutes(
     if (
       !Number.isFinite(r.roadDistanceMeters) ||
       r.roadDistanceMeters < 0 ||
+      !isRoadDistanceGeographicallyValid(
+        r.roadDistanceMeters / 1000,
+        minimumRoadDistanceMeters / 1000,
+      ) ||
       !Number.isFinite(r.travelDurationSeconds) ||
       r.travelDurationSeconds < 0
     ) {
       return {
         code: "PROVIDER_INVALID_RESPONSE",
-        message: `Provider ${providerName} route[${i}] contained negative or non-finite roadDistanceMeters or travelDurationSeconds.`,
+        message: `Provider ${providerName} route[${i}] contained invalid metrics or road distance below the geographic lower bound.`,
         providerName,
         retryable: false,
         occurredAt: asOf,
@@ -250,9 +259,16 @@ export class DistanceRouteService {
     this.cacheTtlSeconds = config.cacheTtlSeconds ?? DEFAULT_CACHE_TTL_SECONDS;
     this.simulatedFallbackProvider = config.simulatedFallbackProvider;
     this.allowSimulatedFallback =
-      config.allowSimulatedFallback ?? Boolean(config.simulatedFallbackProvider);
+      config.allowSimulatedFallback ??
+      Boolean(config.simulatedFallbackProvider);
     this.fallbackOnUnreachable = config.fallbackOnUnreachable ?? false;
-    this.clock = config.clock ?? (() => new Date().toISOString());
+    this.clock =
+      config.clock ??
+      (() => {
+        throw new Error(
+          "An injected routing clock or asOf timestamp is required.",
+        );
+      });
   }
 
   public async resolveRoute(
@@ -261,10 +277,14 @@ export class DistanceRouteService {
     options: RouteResolutionOptions = {},
   ): Promise<RouteIntelligenceResult> {
     const asOf = options.asOf ?? this.clock();
+    if (!Number.isFinite(Date.parse(asOf)))
+      throw new Error("Invalid routing asOf timestamp.");
     const transportProfile =
       options.transportProfile ?? DEFAULT_TRANSPORT_PROFILE;
     const includeAlternatives = options.includeAlternatives ?? true;
     const maxAlternatives = options.maxAlternatives ?? DEFAULT_MAX_ALTERNATIVES;
+    if (!Number.isSafeInteger(maxAlternatives) || maxAlternatives < 0)
+      throw new Error("Invalid maxAlternatives.");
     const includeGeometry = options.includeGeometry ?? false;
     const throwOnInvalid = options.throwOnInvalidCoordinates ?? true;
     const providerAttempts: ProviderAttemptRecord[] = [];
@@ -358,13 +378,29 @@ export class DistanceRouteService {
       destination: destCheck.coordinate,
       transportProfile,
       includeAlternatives,
+      maxAlternatives,
       includeGeometry,
     });
 
     // 3. Check cache (if enabled and not bypassed)
     if (this.cache && !options.bypassCache) {
       const cached = await this.cache.get(cacheKey, asOf);
-      if (cached) {
+      if (
+        cached &&
+        !validateProviderRoutes(
+          cached.routes,
+          cached.originalProviderName,
+          asOf,
+          cached.originalSource === "SIMULATED"
+            ? 0
+            : straightLine.straightLineDistanceMeters,
+        ) &&
+        !(
+          cached.originalSource === "SIMULATED" &&
+          !(options.allowSimulatedFallback ?? this.allowSimulatedFallback) &&
+          this.primaryProvider?.providerKind !== "SIMULATED"
+        )
+      ) {
         const isSimulatedOriginal = cached.originalSource === "SIMULATED";
         const ranked = evaluateProviderRoutes(
           cached.routes,
@@ -462,6 +498,9 @@ export class DistanceRouteService {
           response.routes,
           response.providerName,
           asOf,
+          response.providerKind === "SIMULATED"
+            ? 0
+            : straightLine.straightLineDistanceMeters,
         );
         if (!validationFailure) {
           providerAttempts.push({
@@ -758,6 +797,7 @@ export function toRouteDTO(result: RouteIntelligenceResult): RouteDTO {
     roadDistanceKm: result.roadDistanceKm,
     travelDurationMinutes: result.travelDurationMinutes,
     source: result.sourceMetadata.dtoSource,
+    originalSource: result.sourceMetadata.originalSource,
     retrievedAt: result.sourceMetadata.retrievedAt,
   };
 }

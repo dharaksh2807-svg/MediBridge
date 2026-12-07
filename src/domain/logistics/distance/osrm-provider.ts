@@ -125,9 +125,7 @@ export class OsrmRoutingProvider implements RoutingProvider {
     const params = new URLSearchParams({
       overview: request.includeGeometry ? "full" : "false",
       geometries: "geojson",
-      alternatives: request.includeAlternatives
-        ? String(Math.max(1, request.maxAlternatives))
-        : "false",
+      alternatives: request.includeAlternatives ? "true" : "false",
       steps: "false",
     });
 
