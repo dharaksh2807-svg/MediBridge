@@ -14,6 +14,24 @@ export function errorResponse(
   error: unknown,
   requestId = randomUUID(),
 ): Response {
+  if (error && typeof error === "object" && "code" in error) {
+    const mapped: Record<string, [number, string, string]> = {
+      P2002: [
+        409,
+        "DUPLICATE_RECORD",
+        "A record with this identity already exists.",
+      ],
+      P2003: [422, "INVALID_REFERENCE", "A referenced record is invalid."],
+      P2025: [404, "NOT_FOUND", "Record not found."],
+      P2034: [
+        409,
+        "CONCURRENT_MODIFICATION",
+        "Concurrent change; retry with the same idempotency key.",
+      ],
+    };
+    const match = mapped[String(error.code)];
+    if (match) error = new ApiFailure(...match);
+  }
   const status =
     error instanceof ApiFailure
       ? error.status

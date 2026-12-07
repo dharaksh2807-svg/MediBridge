@@ -29,8 +29,8 @@ npm test
 npm run build
 ```
 
-Database integration tests require `TEST_DATABASE_URL` pointing to an isolated database with the migration applied. Tests create synthetic records inside rolled-back transactions. Without this variable they are explicitly skipped. A successful build is not evidence of a successful migration or login.
+Run `npm run test:integration` after the build for the full database and Auth.js suite. It uses `TEST_DATABASE_URL` or `DIRECT_URL` to create a new disposable `medibridge_test_*` PostgreSQL schema, applies migrations and synthetic seed only there, starts the production app on local port 3187, runs all tests, and removes the test schema. The database role needs create-schema permission. This does not migrate or reset operational/public data. `npm test` explicitly skips database/HTTP cases without their opt-in environment; a successful build alone is not integration evidence.
 
-Foundation routes: Auth.js `/api/auth/*`, authenticated `GET /api/v1/facilities`, and facility-scoped `GET /api/v1/facilities/:facilityId/ledger`. The facility list currently provides active directory metadata and pagination; advanced filters and mutation endpoints are later tasks. Login and dashboard are minimal foundation screens. Business modules, transfer mutations and forecasting are not implemented.
+Phase 2A exposes facility, medicine and supplier catalogues, scoped batches/inventory/ledger/consumption, transactional inventory mutations, purchase-order workflow and dashboard aggregation. See [backend API handoff](docs/PHASE_2A_BACKEND.md) for every endpoint, shared TypeScript/Zod contract, permission and request example. Apply the additive catalogue identity migration during integration with `npm run db:migrate`. Existing UI screens still need API binding. Transfer mutations, forecasting and redistribution optimisation remain later phases.
 
 See [Phase 1A implementation notes](docs/PHASE_1A_FOUNDATION.md) and [progress](docs/PROGRESS.md) for results and developer assignments.

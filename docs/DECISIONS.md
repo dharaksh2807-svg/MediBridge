@@ -82,3 +82,10 @@
 - DEC-12: expiry-aware FEFO projection, donor safety fallback, arrival-time need, shelf-life warnings, cold-chain hard constraints, capacity cap and urgency-tier-first ordering.
 
 INV-01 approved: UUID IDs; Neon pooled runtime and direct migration URLs. INV-05 approved: INR and fixed scenarioAsOf. INV-02 deferred to Phase 1; INV-03 and INV-04 deferred to logistics implementation. No remaining Phase 0C.1 owner approvals are open.
+
+
+## ADR-010: Phase 2A backend integration details (Codex lead approval)
+
+The owner requested backend core implementation on 2026-12-07. Codex lead approves the additive endpoint/DTO definitions in `PHASE_2A_BACKEND.md` and `src/contracts/core.ts`: supplier catalogue CRUD, PO listing, scoped dashboard totals, daily observed consumption groups and body reason/idempotency fields for every mutation. Existing inventory/PO role policy is retained. PO price must match the configured synthetic SupplierMedicine offer; subtotal is calculated server-side. Partial PO receipt retains APPROVED/ORDERED until fully received.
+
+A normalized medicine identity unique SQL index implements the product requirement to prevent duplicate ingredient/form/strength/unit catalogue entries without changing Prisma model fields or rewriting history. The migration fails for pre-existing duplicates; it never auto-merges them. Domain ownership is preserved: existing inventory helpers are reused, and no forecasting/redistribution domain module is added. Integration tests use disposable PostgreSQL schemas and the existing synthetic seed. See Phase 2A handoff for exact payloads, permissions, defaults and limits.

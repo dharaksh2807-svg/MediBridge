@@ -1,42 +1,34 @@
 # MediBridge — Project Progress
 
-**Current phase:** Phase 1 — integrated and frozen on `main` (GO)
-**Status:** Phases 1A, 1B, and 1C integrated into `main` (`ea62720`). All 75 unit, fixture, database, and HTTP tests pass with 0 skipped; additive Neon seed (10 facilities, 30 medicines, 273 batches, 0 mismatches) and final Chrome browser verification passed. Ready for Phase 2 handoff.
+**Current phase:** Phase 2A — backend core verified on `codex/backend`
+**Status:** Phase 2A implementation and verification complete. Resumed full PostgreSQL/Auth.js run passed 103/103 tests with zero skips. Based on accepted Phase 1 `168fc80`. Feature branch handoff is ready. See section 10 and `PHASE_2A_BACKEND.md`.
 **Last updated:** 2026-12-07
 
 ## 1. Status summary
 
 | Area | Status | Notes |
 |---|---|---|
-| Product specification | Drafted | Requires human review |
-| Architecture | Drafted | Modular monolith |
-| Database logical schema | Drafted | Codex to translate to Prisma |
-| API contracts | Drafted | Validate against final Prisma schema |
-| Algorithms | Drafted | Baseline formulas and tests defined |
-| Development plan | Drafted | Five-day schedule |
-| Agent ownership | Drafted | Single-writer rules |
-| Test plan | Drafted | Scenario matrix |
-| Demo scenario | Drafted | Synthetic scenario |
-| Architecture decisions | Drafted | Open decisions listed |
-| Next.js scaffold | Not started | Phase 1 |
-| Prisma migrations | Not started | Phase 1 |
-| Authentication | Not started | Phase 1 |
-| UI implementation | Not started | Phase 1/2 |
-| Domain implementation | Not started | Phase 2/3 |
-| Deployment | Not started | Phase 6 |
+| Approved architecture/contracts | Frozen | Binding IMPLEMENTATION_CONTRACT; Phase 2A additive contract in PHASE_2A_BACKEND |
+| Next.js, Prisma, Auth.js, seed, UI shell | Accepted Phase 1 | Base 168fc80; historical evidence below |
+| Facilities, medicines, suppliers | Implemented | Authenticated search/pagination; admin audited mutations |
+| Batches, inventory and ledger | Implemented | Row locking, idempotency, existing domain eligibility, append-only history |
+| Consumption | Implemented | Atomic stock/ledger/record; observed daily aggregation |
+| Purchase orders | Implemented | Scoped roles, separate approver, atomic partial/final receipt |
+| Dashboard aggregation | Implemented | Scoped snapshot, no forecast/risk claims |
+| Backend verification | PASS | 103/103 passed, 0 skipped, 11 files, 202.25 seconds |
+| UI API integration | Next task | Existing UI untouched |
+| Redistribution optimisation | Not implemented | Explicitly excluded from Phase 2A |
+| Operational migration/deployment | Not performed | New index validated only in disposable test schemas |
 
 ## 2. Current blockers / unresolved decisions
 
-See `DECISIONS.md` open decisions. In particular, finalise the inventory bucket/ledger representation, ID convention, Auth.js configuration, timezone/expiry policy and demo scenario clock before coding.
+No implementation or verification blocker remains. The previous run had six HTTP/transaction-acquisition timeouts. The unchanged resumed run passed all 103 tests. Remote database latency can still cause intermittent integration timeouts. Deployment/integration must apply the additive catalogue identity migration; existing duplicate normalized identities would be reported as a migration failure rather than silently merged. Forecasting, expiry intelligence, transfer operations and redistribution remain later phases. Phase 0C.3 independent review remains historically skipped by owner.
 
 ## 3. Next steps
 
-1. Review all Phase 0A documents.
-2. Antigravity completes UI specification and screen map.
-3. Gemini Neon performs independent review of product rules, schema, formulas and edge cases.
-4. Codex incorporates accepted findings and freezes shared contracts.
-5. Human creates/configures Neon development database and secrets.
-6. Begin Phase 1 scaffold, Prisma schema, Auth.js and seed data.
+1. Review the verified Phase 2A backend handoff on codex/backend.
+2. Integrate this feature branch, apply its additive migration with `npm run db:migrate`, and connect assigned frontend routes to the documented APIs.
+3. Assign the next domain/intelligence phase under the existing single-writer ownership rules.
 
 ## 4. Evidence policy
 
@@ -134,3 +126,108 @@ No source fix was needed for these checks. Authentication positive sign-in, migr
 - `npm run db:validate`, `npm run lint`, `npm run typecheck`, `npm run build`, and `npm test` (8 files, **75/75 passed, 0 skipped** with `TEST_DATABASE_URL` and `TEST_AUTH_BASE_URL`) all passed.
 - Executed non-destructive additive seed (`npm run db:seed` twice: `APPLIED_ADDITIVE` then `ALREADY_APPLIED`): 10 facilities, 30 medicines, 13 users, 273 batches, 7,492 consumption records, 7,538 ledger rows, **0 mismatches**.
 - Verified all 6 canonical roles + multi-facility `manager.af`, 401/403 API scope, invalid password rejection, sign-out, and Phase 1B `DashboardShell` in Chrome. Independent Gemini Neon review was not separately run in this session.
+
+
+## 10. Phase 2A — backend core — 2026-12-07
+
+**Task ID:** PHASE-2A-BACKEND-CORE. **Branch/worktree:** `codex/backend`, `/Users/dharaksh/Projects/MediBridge-backend`. Started from the old documentation-only backend checkout at `1781c71`; inspected all branches and fast-forwarded this feature branch to accepted Phase 1 `168fc80`. Prepared for commit and push on the existing feature branch after the resumed verification. Operational Neon migration and frontend integration are outside this task. No sub-agents were used.
+
+### Implementation and integration
+
+Created shared Zod/DTO contracts, authenticated API handlers and catalogue/inventory/purchase-order/query services for all ten requested areas. Related stock changes use Prisma transactions, PostgreSQL row locks, request-key and batch-identity locks, ledger/audit events and current database quantities. Existing pure `usableQuantity` and `inTransitQuantity` functions are reused. No domain algorithm, UI, seed or Prisma model source was changed. Added one non-destructive SQL migration for normalized medicine catalogue identity uniqueness.
+
+Supplier/dashboard additions, exact payloads, role matrix, response types, retry behavior and limitations are documented in `PHASE_2A_BACKEND.md` and approved by Codex lead in ADR-010/API addendum. Receipt and consumption accept requested movement quantities, never submitted balances. PO pricing uses configured synthetic offers and integer minor units. Dashboard reports scoped operational totals with intelligence explicitly unavailable.
+
+### Tests
+
+- `npm test`: PASS, exit 0; 75 passed, 28 database/HTTP tests explicitly skipped without opt-in configuration (103 total).
+- First `npm run test:integration`: PASS, exit 0; 100/100 passed, 0 skipped, 10 files, 151.76 seconds. Two additional production HTTP cases were then added.
+- Second `npm run test:integration`: PASS, exit 0; 102/102 passed, 0 skipped, 11 files, 194.28 seconds, including new real-session backend HTTP cases.
+- Third `npm run test:integration` after adding the pagination-overflow regression: FAIL, exit 1; 97 passed, 6 failed, 0 skipped, 11 files, 321.65 seconds. Three HTTP cases exceeded 30 seconds, and three database integrity cases timed out acquiring transactions before reaching their assertions. The disposable schema was removed.
+- Resumed `npm run test:integration`: PASS, exit 0; 103/103 passed, 0 skipped, 11 files, 202.25 seconds. Reused the successful production build and unchanged test/application code. No timeout increases or assertion suppression. The runner removed its disposable schema.
+- Read-only connection diagnostic succeeded with connection latency 1,427 ms and query latency 99–102 ms. It observed no other database sessions at that moment. The failed run remains recorded above as an intermittent integration timeout, with no proven application defect.
+- Previously successful typecheck, lint, build and schema validation were retained without unnecessary reruns. Resumed final `git diff --check` and `git diff --cached --check` both passed.
+- Full integration runner applies all migrations and synthetic seed in a new random PostgreSQL schema, uses a production Next.js server and real Auth.js, and removes only that schema afterward. Operational/public data was not changed.
+- Covers receipt, consumption, adjustments, batch expiry/quality/quarantine eligibility, insufficient stock, actor/role/facility scope, multi-batch atomic rollback, concurrent consumption, concurrent receipts, retry/hash conflicts, PO separation of duties/state transitions/partial and final receipts, dashboard reconciliation, master-data duplicates and HTTP validation.
+
+### Typecheck
+
+`npm run typecheck`: PASS, exit 0. An initial test-fixture helper inferred UUID template-literal type for batch numbers; corrected its parameter to string. No error suppression or dependency changes. Final review also added a Zod page-number bound and regression assertion to prevent database-offset overflow.
+
+### Lint
+
+`npm run lint`: PASS, exit 0, zero warnings. Initial unused destructuring warnings were removed.
+
+### Build
+
+`npm run build`: PASS, exit 0, all API routes compiled. Initial build encountered the same fixture typing issue; rerun passed after correction. Typecheck and build ran sequentially to avoid generated-file races.
+
+### Other validation
+
+`npm ci --no-audit --no-fund`: PASS, exit 0 (722 packages). `npm run db:validate`: PASS, exit 0. `git diff --check`: PASS. PostgreSQL driver emitted upstream SSL-mode future-behavior and query-queue deprecation warnings; current TLS validation was not weakened and dependencies were not changed.
+
+### Assumptions and limitations
+
+- Existing Phase 1 direct inventory permission (INVENTORY_OFFICER/admin) is preserved; managers receive purchase orders through the separately approved PO permission.
+- No optimisation, forecast, automatic expiry/write-off or transfer state implementation. Dashboard is operational aggregation; UI binding is still the frontend task.
+- Paginated aggregate reads materialize the selected synthetic scope before slicing; larger datasets need SQL aggregation without duplicating domain semantics.
+- New index migration has not been applied to the operational demo database. No secrets are committed; this worktree reuses an ignored mode-0600 local environment configuration from the same project's accepted main checkout.
+- No implementation or verification blockers remain. Remote database timing caused the previous run to fail before assertions in six cases. The unchanged rerun passed. See the handoff for migration and test-runner prerequisites.
+
+**Commit record:** This report is included in `feat(backend): complete Phase 2A core APIs`. Resolve the immutable SHA with `git log -1 --format=%H` after checkout. **Next recommended task:** integrate the backend, apply the additive migration and bind the assigned UI routes to these contracts.
+
+### Files created
+
+- `docs/PHASE_2A_BACKEND.md`
+- `prisma/migrations/20261207000000_catalogue_identity/migration.sql`
+- `scripts/test-integration.ts`
+- `src/app/api/v1/batches/[batchId]/quarantine/route.ts`
+- `src/app/api/v1/batches/[batchId]/release-quarantine/route.ts`
+- `src/app/api/v1/batches/[batchId]/route.ts`
+- `src/app/api/v1/dashboard/route.ts`
+- `src/app/api/v1/facilities/[facilityId]/inventory/route.ts`
+- `src/app/api/v1/facilities/[facilityId]/medicines/[medicineId]/batches/route.ts`
+- `src/app/api/v1/facilities/[facilityId]/medicines/[medicineId]/consumption/route.ts`
+- `src/app/api/v1/facilities/[facilityId]/route.ts`
+- `src/app/api/v1/inventory/adjustments/route.ts`
+- `src/app/api/v1/inventory/consumption/route.ts`
+- `src/app/api/v1/inventory/receipts/route.ts`
+- `src/app/api/v1/medicines/[id]/route.ts`
+- `src/app/api/v1/medicines/route.ts`
+- `src/app/api/v1/purchase-orders/[id]/approve/route.ts`
+- `src/app/api/v1/purchase-orders/[id]/receive/route.ts`
+- `src/app/api/v1/purchase-orders/[id]/route.ts`
+- `src/app/api/v1/purchase-orders/[id]/submit/route.ts`
+- `src/app/api/v1/purchase-orders/route.ts`
+- `src/app/api/v1/suppliers/[id]/route.ts`
+- `src/app/api/v1/suppliers/route.ts`
+- `src/contracts/core.ts`
+- `src/server/api/endpoint.ts`
+- `src/server/services/catalogue.ts`
+- `src/server/services/context.ts`
+- `src/server/services/dto.ts`
+- `src/server/services/inventory.ts`
+- `src/server/services/purchase-orders.ts`
+- `src/server/services/queries.ts`
+- `tests/integration/core-http.test.ts`
+- `tests/integration/core.test.ts`
+- `tests/setup.ts`
+- `tests/unit/core.test.ts`
+
+### Files modified
+
+- `README.md`
+- `docs/API_CONTRACTS.md`
+- `docs/DECISIONS.md`
+- `docs/PROGRESS.md`
+- `package.json`
+- `src/app/api/v1/facilities/[facilityId]/ledger/route.ts`
+- `src/app/api/v1/facilities/route.ts`
+- `src/contracts/common.ts`
+- `src/contracts/dto.ts`
+- `src/server/api/errors.ts`
+- `src/server/db/client.ts`
+- `tests/integration/database.test.ts`
+- `vitest.config.ts`
+
+Intentionally untouched: UI components/pages, `src/domain/**`, seed/fixture generators, Prisma model source and foundation migration, Auth.js configuration and permission policy. Generated client/build files and local secrets remain ignored.
