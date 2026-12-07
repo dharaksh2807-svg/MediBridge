@@ -1,11 +1,13 @@
 /**
- * MediBridge — Phase 2H: Emergency Prioritisation Engine
+ * MediBridge — Phase 2H / 2K: Emergency Prioritisation Engine
  * Module 4: Facility service disruption risk indicator.
  *
  * Strictly operational (`scope: "FACILITY_SERVICE_CONTINUITY"`).
  * Never claims to predict individual patient outcomes.
  * Accepts `StockPolicy.serviceDependencyScore` ([0, 1]) directly and/or
  * configured operational `dependentUnits`.
+ * When neither is configured, applies a deterministic conservative fallback
+ * and emits an uncertainty flag (ALGORITHMS.md §6, Phase 2K H-07).
  */
 
 import { buildReasonCode, clampUnitScore, roundMetric } from "./reason-codes";
@@ -16,6 +18,7 @@ import type {
   ServiceDisruptionRiskLevel,
   ServiceDisruptionRiskResult,
   StockoutUrgencyResult,
+  StructuredReasonCode,
 } from "./types";
 
 function classifyServiceRiskLevel(score: number): ServiceDisruptionRiskLevel {
@@ -64,12 +67,15 @@ export function evaluateServiceDisruptionRisk(
       ? clampUnitScore(dependency.serviceDependencyScore)
       : null;
 
-  // Use the higher of explicit StockPolicy.serviceDependencyScore and unit-based exposure
-  // so configured policy floors are always respected.
-  let structuralExposure =
-    policyScore !== null
+  const isConfigured = policyScore !== null || uniqueUnits.length > 0;
+  const requiresManualConfiguration = !isConfigured;
+
+  // Phase 2K H-07: Never silently score missing service dependency as 0.
+  let structuralExposure = isConfigured
+    ? policyScore !== null
       ? Math.max(policyScore, unitBasedExposure)
-      : unitBasedExposure;
+      : unitBasedExposure
+    : config.missingServiceDependencyFallbackScore;
 
   if (dependency.isSingleSourceFacility) {
     structuralExposure = Math.min(
@@ -91,6 +97,7 @@ export function evaluateServiceDisruptionRisk(
   const level = classifyServiceRiskLevel(score);
 
   const metrics = {
+    isConfigured,
     policyServiceDependencyScore: policyScore,
     dependentUnitsCount: uniqueUnits.length,
     highestImpactUnit,
@@ -101,38 +108,59 @@ export function evaluateServiceDisruptionRisk(
     score,
   };
 
-  let reason;
+  const reasons: StructuredReasonCode[] = [];
+
+  if (requiresManualConfiguration) {
+    reasons.push(
+      buildReasonCode(
+        "SERVICE_DEPENDENCY_MISSING_CONSERVATIVE_FALLBACK",
+        "SERVICE_RISK",
+        "MEDIUM",
+        `Facility service dependency is unconfigured (no serviceDependencyScore or dependentUnits); applied conservative fallback (${config.missingServiceDependencyFallbackScore}) instead of silently scoring zero.`,
+        metrics,
+      ),
+    );
+  }
+
   if (level === "CRITICAL" && !dependency.hasTherapeuticSubstitute) {
-    reason = buildReasonCode(
-      "SERVICE_RISK_CRITICAL_NO_SUBSTITUTE",
-      "SERVICE_RISK",
-      "CRITICAL",
-      `Critical facility service continuity risk (${score}): ${highestImpactUnit ?? "configured service dependency"} has no on-site therapeutic substitute.`,
-      metrics,
+    reasons.push(
+      buildReasonCode(
+        "SERVICE_RISK_CRITICAL_NO_SUBSTITUTE",
+        "SERVICE_RISK",
+        "CRITICAL",
+        `Critical facility service continuity risk (${score}): ${highestImpactUnit ?? "configured service dependency"} has no on-site therapeutic substitute.`,
+        metrics,
+      ),
     );
   } else if (level === "CRITICAL" || level === "HIGH") {
-    reason = buildReasonCode(
-      "SERVICE_RISK_HIGH",
-      "SERVICE_RISK",
-      "HIGH",
-      `High facility service continuity risk (${score})${highestImpactUnit ? ` (highest impact unit: ${highestImpactUnit})` : ""}.`,
-      metrics,
+    reasons.push(
+      buildReasonCode(
+        "SERVICE_RISK_HIGH",
+        "SERVICE_RISK",
+        "HIGH",
+        `High facility service continuity risk (${score})${highestImpactUnit ? ` (highest impact unit: ${highestImpactUnit})` : ""}.`,
+        metrics,
+      ),
     );
   } else if (level === "MODERATE") {
-    reason = buildReasonCode(
-      "SERVICE_RISK_MODERATE",
-      "SERVICE_RISK",
-      "MEDIUM",
-      `Moderate facility service continuity risk (${score}).`,
-      metrics,
+    reasons.push(
+      buildReasonCode(
+        "SERVICE_RISK_MODERATE",
+        "SERVICE_RISK",
+        "MEDIUM",
+        `Moderate facility service continuity risk (${score}).`,
+        metrics,
+      ),
     );
   } else {
-    reason = buildReasonCode(
-      "SERVICE_RISK_LOW_OR_MINIMAL",
-      "SERVICE_RISK",
-      "LOW",
-      `Low/minimal facility service continuity risk (${score}).`,
-      metrics,
+    reasons.push(
+      buildReasonCode(
+        "SERVICE_RISK_LOW_OR_MINIMAL",
+        "SERVICE_RISK",
+        "LOW",
+        `Low/minimal facility service continuity risk (${score}).`,
+        metrics,
+      ),
     );
   }
 
@@ -140,8 +168,10 @@ export function evaluateServiceDisruptionRisk(
     scope: "FACILITY_SERVICE_CONTINUITY",
     level,
     score,
+    isConfigured,
+    requiresManualConfiguration,
     highestImpactUnit,
     hasTherapeuticSubstitute: dependency.hasTherapeuticSubstitute,
-    reasons: [reason],
+    reasons,
   };
 }

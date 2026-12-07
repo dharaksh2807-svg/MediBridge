@@ -1,5 +1,5 @@
 /**
- * MediBridge — Phase 2H: Emergency Prioritisation Engine
+ * MediBridge — Phase 2H / 2K: Emergency Prioritisation Engine
  * Stage 1: Hard Eligibility, Canonical UrgencyTier, and Safety Constraints.
  *
  * Strictly separated from Stage 2 weighted ranking.
@@ -35,9 +35,11 @@ export function classifyCanonicalUrgencyTier(
   const { imminentDays, criticalOrSurgeImminentDays, highDays, moderateDays } =
     config.stockoutThresholds;
 
+  // Phase 2K H-04: Honor z-score-promoted EXTREME_SURGE consistently with demandSurge.level.
   const isExtremeSurge =
-    demandSurge.surgeRatio !== null &&
-    demandSurge.surgeRatio >= config.demandSurgeThresholds.extremeRatio;
+    demandSurge.level === "EXTREME_SURGE" ||
+    (demandSurge.surgeRatio !== null &&
+      demandSurge.surgeRatio >= config.demandSurgeThresholds.extremeRatio);
 
   if (
     days <= imminentDays ||

@@ -10,6 +10,8 @@ import {
   type ExpiryEngineInput,
   type ExpiryEngineOutput,
   type ExpiryPolicyConfig,
+  type ForecastDataQualityTag,
+  type RiskExplanation,
 } from "./types";
 
 function round4(value: number): number {
@@ -21,7 +23,9 @@ const DOCUMENTED_ASSUMPTIONS: readonly string[] = [
   "Expiry boundary follows docs/ALGORITHMS.md: a batch is expired when expiryDate < asOfFacilityDate (facility-local YYYY-MM-DD). A batch with expiryDate === asOfFacilityDate remains usable for that day.",
   "FEFO ordering sorts eligible batches deterministically by expiryDate ascending, receivedAt ascending, then stable batch id ascending.",
   "Consumption is projected sequentially in FEFO order at a constant dailyConsumptionRate; earlier-expiring batches deplete before later batches begin consuming.",
-  "When recipient minRemainingShelfLifeAtArrivalDays is omitted or null, no clinical default is invented; status is set to UNKNOWN with SHELF_LIFE_POLICY_MISSING for human review.",
+  "When recipient minRemainingShelfLifeAtArrivalDays, storage capabilities, or handling capabilities are omitted, the engine fails closed (UNKNOWN + requiresHumanReview) and never recommends an unverified transfer.",
+  "Batches expiring prior to expected arrival are unconditionally blocked (UNSUITABLE, EXPIRES_BEFORE_ARRIVAL).",
+  "Already-expired physical stock is reported separately in totalAlreadyExpiredQuantity and never conflated with future usable totalPotentiallyUnusedQuantity.",
   "This engine is purely analytical and never mutates input DTOs or persisted database inventory.",
 ];
 
@@ -43,6 +47,7 @@ export function analyzeExpiryIntelligence(
     ...DEFAULT_EXPIRY_POLICY,
     ...input.policy,
   };
+  z.literal("INCLUSIVE").parse(policy.expiryDayCountConvention);
 
   const eligibilityResults = input.batches.map((batch) =>
     evaluateBatchEligibility(batch, input.asOfFacilityDate),
@@ -100,24 +105,76 @@ export function analyzeExpiryIntelligence(
       0,
     ),
   );
+
+  // Phase 2K M-02: Future expiry exposure covers eligible usable stock only.
   const totalPotentiallyUnusedQuantity = round4(
     fefoOrderedEligibleBatches.reduce(
       (s, b) => s + b.potentiallyUnusedQuantity,
       0,
-    ) +
-      expiredBatches.reduce((s, b) => s + b.potentiallyUnusedQuantity, 0),
+    ),
+  );
+  const totalAlreadyExpiredQuantity = expiredBatches.reduce(
+    (s, b) => s + b.alreadyExpiredQuantity,
+    0,
   );
 
-  const valuedBatches = allBatches.filter(
+  const valuedEligibleBatches = fefoOrderedEligibleBatches.filter(
     (b) => b.expiryExposureValueMinor !== null,
   );
   const totalExpiryExposureValueMinor =
-    valuedBatches.length > 0
-      ? valuedBatches.reduce(
+    valuedEligibleBatches.length > 0
+      ? valuedEligibleBatches.reduce(
           (s, b) => s + (b.expiryExposureValueMinor ?? 0),
           0,
         )
       : null;
+
+  const valuedExpiredRaw = expiredRaw.filter(
+    (r) => typeof r.batch.unitCostMinor === "number",
+  );
+  const totalAlreadyExpiredValueMinor =
+    valuedExpiredRaw.length > 0
+      ? valuedExpiredRaw.reduce(
+          (s, r) =>
+            s +
+            Math.round(
+              Math.max(0, r.batch.physicalQuantity) *
+                (r.batch.unitCostMinor ?? 0),
+            ),
+          0,
+        )
+      : null;
+
+  // Phase 2K M-04: Propagate upstream ForecastDataQuality and uncertainty flags.
+  const forecastDataQuality: ForecastDataQualityTag =
+    input.forecastDataQuality ?? "UNSPECIFIED";
+  const uncertaintyFlags: RiskExplanation[] = [];
+
+  if (forecastDataQuality === "INSUFFICIENT") {
+    uncertaintyFlags.push({
+      code: "FORECAST_DATA_QUALITY_INSUFFICIENT",
+      severity: "CRITICAL",
+      message:
+        "Upstream demand forecast dataQuality is INSUFFICIENT; expiry consumption projections are highly uncertain and require manual verification.",
+      metrics: { forecastDataQuality },
+    });
+  } else if (forecastDataQuality === "LIMITED") {
+    uncertaintyFlags.push({
+      code: "FORECAST_DATA_QUALITY_LIMITED",
+      severity: "WARNING",
+      message:
+        "Upstream demand forecast dataQuality is LIMITED; expiry consumption projections carry elevated uncertainty.",
+      metrics: { forecastDataQuality },
+    });
+  } else if (forecastDataQuality === "UNSPECIFIED") {
+    uncertaintyFlags.push({
+      code: "FORECAST_DATA_QUALITY_UNSPECIFIED",
+      severity: "INFO",
+      message:
+        "Upstream demand forecast dataQuality was not provided; verify consumption rate provenance before acting on expiry projections.",
+      metrics: { forecastDataQuality },
+    });
+  }
 
   const redistributionCandidateBatchIds = fefoOrderedEligibleBatches
     .filter((b) => b.redistribution?.status === "SUITABLE")
@@ -129,10 +186,15 @@ export function analyzeExpiryIntelligence(
 
   const totalRecommendedRedistributionQuantity =
     fefoOrderedEligibleBatches.reduce(
-      (s, b) =>
-        s + (b.redistribution?.recommendedRedistributionQuantity ?? 0),
+      (s, b) => s + (b.redistribution?.recommendedRedistributionQuantity ?? 0),
       0,
     );
+
+  const assumptions = [
+    ...DOCUMENTED_ASSUMPTIONS,
+    `Expiry day-count convention: ${policy.expiryDayCountConvention} (shared by donor FEFO projection and recipient post-arrival consumption).`,
+    ...(input.forecastAssumptions ?? []),
+  ];
 
   return {
     summary: {
@@ -148,7 +210,11 @@ export function analyzeExpiryIntelligence(
       totalUsableQuantity,
       totalProjectedConsumedQuantity,
       totalPotentiallyUnusedQuantity,
+      totalAlreadyExpiredQuantity,
       totalExpiryExposureValueMinor,
+      totalAlreadyExpiredValueMinor,
+      forecastDataQuality,
+      uncertaintyFlags,
       redistributionCandidateBatchIds,
       humanReviewRequiredBatchIds,
       totalRecommendedRedistributionQuantity,
@@ -157,6 +223,6 @@ export function analyzeExpiryIntelligence(
     expiredBatches,
     excludedBatches,
     allBatches,
-    assumptions: DOCUMENTED_ASSUMPTIONS,
+    assumptions,
   };
 }

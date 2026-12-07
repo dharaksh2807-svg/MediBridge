@@ -7,7 +7,7 @@
 import type { ISODateTime } from "@/contracts/dto";
 import {
   addDaysIsoTimestamp,
-  extractIsoDateFromTimestamp,
+  extractFacilityDateFromTimestamp,
   parseIsoDateUtc,
 } from "./date-utils";
 import {
@@ -44,12 +44,15 @@ export const DEFAULT_EXPECTED_HISTORY_DAYS = 14;
 export const DEFAULT_SUFFICIENT_HISTORY_DAYS = 7;
 export const DEFAULT_LIMITED_HISTORY_DAYS = 3;
 export const MIN_SEASONALITY_DAYS = 28;
+/** Minimum prior baseline observations required before computing a demand surge ratio (Phase 2K H-03). */
+export const MIN_SURGE_BASELINE_DAYS = 3;
 
 /** Heuristic dispersion multiplier (~80% band; NOT clinically validated). */
 const HEURISTIC_DISPERSION_Z = 1.28;
 
 export type ForecastDemandOptions = {
   asOf: ISODateTime;
+  facilityTimezone?: string;
   method?: ForecastMethod;
   horizonDays?: number;
   rollingWindowDays?: number;
@@ -74,42 +77,53 @@ export function calculateForecastDemand(
     options.smoothingInitWindow ?? DEFAULT_SMOOTHING_INIT_WINDOW;
 
   assertPositiveInteger(horizonDays, "horizonDays");
-  extractIsoDateFromTimestamp(options.asOf); // validates asOf
+  const asOfDate = extractFacilityDateFromTimestamp(
+    options.asOf,
+    options.facilityTimezone,
+  );
 
-  let forecastDailyDemand = 0;
+  let exactForecastDailyDemand = 0;
   if (method === "ROLLING_AVERAGE") {
-    forecastDailyDemand = calculateRollingAverage(
+    exactForecastDailyDemand = calculateRollingAverage(
       history,
       rollingWindowDays,
-    ).rollingAverage;
+      asOfDate,
+    ).exactRollingAverage;
   } else if (method === "EXPONENTIAL_SMOOTHING") {
-    forecastDailyDemand = calculateExponentialSmoothing(
+    exactForecastDailyDemand = calculateExponentialSmoothing(
       history,
       smoothingAlpha,
       smoothingInitWindow,
-    ).smoothedDailyDemand;
+      asOfDate,
+    ).exactSmoothedDailyDemand;
   } else {
     throw new Error(`Unsupported forecast method: ${String(method)}`);
   }
 
-  forecastDailyDemand = Math.max(0, roundTo(forecastDailyDemand, 4));
+  exactForecastDailyDemand = Math.max(0, exactForecastDailyDemand);
+  const forecastDailyDemand = Math.max(0, roundTo(exactForecastDailyDemand, 4));
 
   const dailyDemand: DailyForecastDemandPoint[] = [];
   for (let dayOffset = 1; dayOffset <= horizonDays; dayOffset += 1) {
     const timestamp = addDaysIsoTimestamp(options.asOf, dayOffset);
     dailyDemand.push({
       dayOffset,
-      date: extractIsoDateFromTimestamp(timestamp),
+      date: extractFacilityDateFromTimestamp(
+        timestamp,
+        options.facilityTimezone,
+      ),
       timestamp,
-      expectedDemand: roundTo(forecastDailyDemand, 4),
+      expectedDemand: forecastDailyDemand,
+      exactExpectedDemand: exactForecastDailyDemand,
     });
   }
 
   return {
     method,
     forecastDailyDemand,
+    exactForecastDailyDemand,
     horizonDays,
-    totalForecastDemand: roundTo(forecastDailyDemand * horizonDays, 2),
+    totalForecastDemand: roundTo(exactForecastDailyDemand * horizonDays, 2),
     dailyDemand,
     provenance: "ESTIMATED",
     clinicalValidationStatus: "UNVALIDATED_PROTOTYPE_BASELINE",
@@ -155,7 +169,7 @@ function computeDemandSurgeRatio(
   values: readonly number[],
   rollingWindowDays: number,
 ): number | null {
-  if (values.length <= rollingWindowDays) {
+  if (values.length < rollingWindowDays + MIN_SURGE_BASELINE_DAYS) {
     return null;
   }
   const splitIdx = values.length - rollingWindowDays;
@@ -180,7 +194,9 @@ function assessWeeklySeasonality(
   const sums = [0, 0, 0, 0, 0, 0, 0];
   const counts = [0, 0, 0, 0, 0, 0, 0];
   for (let i = 0; i < validObservations.length; i += 1) {
-    const dow = new Date(parseIsoDateUtc(validObservations[i].date)).getUTCDay();
+    const dow = new Date(
+      parseIsoDateUtc(validObservations[i].date),
+    ).getUTCDay();
     sums[dow] += validObservations[i].quantityConsumed;
     counts[dow] += 1;
   }
@@ -202,6 +218,8 @@ function assessWeeklySeasonality(
 export type DataQualityOptions = {
   forecastDailyDemand: number;
   method: ForecastMethod;
+  asOf?: ISODateTime;
+  facilityTimezone?: string;
   rollingWindowDays?: number;
   smoothingAlpha?: number;
   expectedHistoryDays?: number;
@@ -211,8 +229,9 @@ export type DataQualityOptions = {
 
 /**
  * 10. Forecast Uncertainty / Data-Quality Indicator
- * Maps coverage, missing days, zero-consumption dominance, volatility, demand spikes,
- * trend, surge ratio, and seasonality sufficiency to approved `ForecastDTO["dataQuality"]`
+ * Maps coverage, missing days (including trailing stale gaps prior to `asOf`),
+ * zero-consumption dominance, volatility, demand spikes, trend, surge ratio,
+ * and seasonality sufficiency to approved `ForecastDTO["dataQuality"]`
  * (`SUFFICIENT | LIMITED | INSUFFICIENT`) plus structured uncertainty level and reasonCodes.
  */
 export function assessForecastDataQuality(
@@ -232,7 +251,12 @@ export function assessForecastDataQuality(
   assertPositiveInteger(sufficientHistoryDays, "sufficientHistoryDays");
   assertPositiveInteger(limitedHistoryDays, "limitedHistoryDays");
 
-  const normalized = normalizeConsumptionHistory(history);
+  const asOfDate =
+    options.asOf !== undefined
+      ? extractFacilityDateFromTimestamp(options.asOf, options.facilityTimezone)
+      : undefined;
+
+  const normalized = normalizeConsumptionHistory(history, asOfDate);
   const validDaysCount = normalized.validDaysCount;
   const missingDaysCount = normalized.totalMissingDaysCount;
   const zeroConsumptionDaysCount = normalized.zeroConsumptionDaysCount;
@@ -249,6 +273,10 @@ export function assessForecastDataQuality(
       ? `Single exponential smoothing baseline with alpha=${options.smoothingAlpha ?? DEFAULT_SMOOTHING_ALPHA}.`
       : `Simple rolling average over last ${rollingWindowDays} valid observations.`,
   ];
+
+  if (normalized.excludedFutureDatesCount > 0) {
+    reasonCodes.push("FUTURE_CONSUMPTION_DATES_EXCLUDED");
+  }
 
   if (validDaysCount === 0) {
     reasonCodes.push("NO_CONSUMPTION_HISTORY");
@@ -269,7 +297,7 @@ export function assessForecastDataQuality(
       trendSlopePerDay: null,
       demandSurgeRatio: null,
       seasonalityStatus: "INSUFFICIENT_DATA",
-      heuristicDailyDemandBand: { lower: 0, upper: 0 },
+      heuristicDailyDemandBand: null,
       reasonCodes,
       assumptions,
       clinicalValidationStatus: "UNVALIDATED_PROTOTYPE_BASELINE",
@@ -293,6 +321,11 @@ export function assessForecastDataQuality(
     mean,
   );
 
+  const isStaleBeyondExpectedWindow =
+    normalized.trailingMissingDaysCount >= expectedHistoryDays;
+  const isStaleBeyondRollingWindow =
+    normalized.trailingMissingDaysCount >= rollingWindowDays;
+
   if (validDaysCount < limitedHistoryDays) {
     reasonCodes.push("INSUFFICIENT_HISTORICAL_DATA");
   } else if (validDaysCount < sufficientHistoryDays) {
@@ -300,6 +333,9 @@ export function assessForecastDataQuality(
   }
   if (missingDaysCount > 0) {
     reasonCodes.push("MISSING_CONSUMPTION_DAYS");
+  }
+  if (isStaleBeyondRollingWindow) {
+    reasonCodes.push("STALE_CONSUMPTION_HISTORY");
   }
   if (allZero) {
     reasonCodes.push("ZERO_CONSUMPTION_HISTORY");
@@ -337,7 +373,7 @@ export function assessForecastDataQuality(
   }
 
   let dataQuality: ForecastDataQuality;
-  if (validDaysCount < limitedHistoryDays) {
+  if (validDaysCount < limitedHistoryDays || isStaleBeyondExpectedWindow) {
     dataQuality = "INSUFFICIENT";
   } else if (validDaysCount < sufficientHistoryDays || missingDaysCount > 0) {
     dataQuality = "LIMITED";
@@ -355,6 +391,11 @@ export function assessForecastDataQuality(
   }
   if (missingDaysCount > 0) {
     score -= Math.min(20, missingDaysCount * 4);
+  }
+  if (isStaleBeyondExpectedWindow) {
+    score -= 35;
+  } else if (isStaleBeyondRollingWindow) {
+    score -= 15;
   }
   if (allZero) {
     score -= 35;
@@ -374,6 +415,7 @@ export function assessForecastDataQuality(
   } else if (
     allZero ||
     hasDemandSpike ||
+    isStaleBeyondRollingWindow ||
     (coefficientOfVariation !== null && coefficientOfVariation >= 0.5) ||
     dataQualityScore < 55
   ) {
@@ -388,7 +430,26 @@ export function assessForecastDataQuality(
     uncertaintyLevel = "LOW";
   }
 
-  const margin = stdDevRaw !== null ? HEURISTIC_DISPERSION_Z * stdDevRaw : 0;
+  // Phase 2K M-01: never emit a false zero-width band when sample size < 2 (stdDev undefined).
+  const heuristicDailyDemandBand =
+    stdDevRaw !== null
+      ? {
+          lower: roundTo(
+            Math.max(
+              0,
+              options.forecastDailyDemand - HEURISTIC_DISPERSION_Z * stdDevRaw,
+            ),
+            2,
+          ),
+          upper: roundTo(
+            Math.max(
+              0,
+              options.forecastDailyDemand + HEURISTIC_DISPERSION_Z * stdDevRaw,
+            ),
+            2,
+          ),
+        }
+      : null;
 
   return {
     dataQuality,
@@ -407,10 +468,7 @@ export function assessForecastDataQuality(
     trendSlopePerDay: trend.slopePerDay,
     demandSurgeRatio,
     seasonalityStatus,
-    heuristicDailyDemandBand: {
-      lower: roundTo(Math.max(0, options.forecastDailyDemand - margin), 2),
-      upper: roundTo(Math.max(0, options.forecastDailyDemand + margin), 2),
-    },
+    heuristicDailyDemandBand,
     reasonCodes,
     assumptions,
     clinicalValidationStatus: "UNVALIDATED_PROTOTYPE_BASELINE",

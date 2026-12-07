@@ -51,6 +51,20 @@ export function extractIsoDateFromTimestamp(timestamp: ISODateTime): ISODate {
   return formatUtcMsToIsoDate(parsed);
 }
 
+/** Calendar date for batch DATE comparisons in the facility's configured timezone. */
+export function extractFacilityDateFromTimestamp(
+  timestamp: ISODateTime,
+  timezone: string = "UTC",
+): ISODate {
+  extractIsoDateFromTimestamp(timestamp);
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: timezone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date(timestamp));
+}
+
 export function resolveAsOfTimestamp(
   asOf?: ISODateTime,
   clock?: ForecastingClock,

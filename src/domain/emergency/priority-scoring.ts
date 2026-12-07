@@ -1,5 +1,5 @@
 /**
- * MediBridge — Phase 2H: Emergency Prioritisation Engine
+ * MediBridge — Phase 2H / 2K: Emergency Prioritisation Engine
  * Stage 2: Configurable Clamped [0, 1] Weighted Priority Score & Lexicographic Ordering.
  *
  * Binding contract (IMPLEMENTATION_CONTRACT.md §6, ALGORITHMS.md §12 #8):
@@ -100,8 +100,8 @@ const CRITICALITY_TIEBREAK_RANK: Readonly<Record<ResolvedCriticality, number>> =
 /**
  * Deterministic total-order comparator enforcing IMPLEMENTATION_CONTRACT.md §6:
  * 1. Eligible items ahead of ineligible/covered items.
- * 2. Hard safety overrides (`SAFETY_OVERRIDE_IMMEDIATE`) first among eligible items.
- * 3. Canonical `urgencyTier` lexicographic order: CRITICAL_IMMINENT -> HIGH -> MODERATE -> LOW.
+ * 2. Canonical `urgencyTier` lexicographic order: CRITICAL_IMMINENT -> HIGH -> MODERATE -> LOW (Phase 2K M-03 invariant).
+ * 3. Hard safety overrides (`SAFETY_OVERRIDE_IMMEDIATE`) first within tier.
  * 4. Clamped weighted priority score [0, 1] descending (tie-breaker within tier).
  * 5. Earlier effective stockout hours ascending.
  * 6. Higher configured criticality rank.
@@ -117,18 +117,18 @@ export function comparePrioritisationResults(
     return bEligible - aEligible;
   }
 
+  const aTierRank = URGENCY_TIER_RANK[a.eligibilityAndSafety.urgencyTier];
+  const bTierRank = URGENCY_TIER_RANK[b.eligibilityAndSafety.urgencyTier];
+  if (aTierRank !== bTierRank) {
+    return aTierRank - bTierRank;
+  }
+
   const aOverride =
     a.eligibilityAndSafety.safetyOverride === "SAFETY_OVERRIDE_IMMEDIATE" ? 1 : 0;
   const bOverride =
     b.eligibilityAndSafety.safetyOverride === "SAFETY_OVERRIDE_IMMEDIATE" ? 1 : 0;
   if (aOverride !== bOverride) {
     return bOverride - aOverride;
-  }
-
-  const aTierRank = URGENCY_TIER_RANK[a.eligibilityAndSafety.urgencyTier];
-  const bTierRank = URGENCY_TIER_RANK[b.eligibilityAndSafety.urgencyTier];
-  if (aTierRank !== bTierRank) {
-    return aTierRank - bTierRank;
   }
 
   if (a.priorityScore.totalScore !== b.priorityScore.totalScore) {

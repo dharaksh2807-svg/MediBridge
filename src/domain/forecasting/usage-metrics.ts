@@ -5,7 +5,7 @@
  * 3. Exponential smoothing baseline (alpha in [0, 1], initialized with mean of initial valid observations)
  */
 
-import { diffDaysIsoDate, parseIsoDateUtc } from "./date-utils";
+import { addDaysIsoDate, diffDaysIsoDate, parseIsoDateUtc } from "./date-utils";
 import {
   assertNonNegative,
   assertPositiveInteger,
@@ -31,15 +31,24 @@ export const DEFAULT_SMOOTHING_INIT_WINDOW = 3;
  * - Validates ISO dates and non-negative numeric quantities.
  * - Preserves missing observations (`null` or omitted dates) as missing rather than silently zero.
  * - Aggregates multiple valid entries on the same calendar date deterministically.
+ * - When `asOfDate` is provided, excludes future dates (`date >= asOfDate`) and counts
+ *   trailing missing days between the last observation and `asOfDate - 1` (Phase 2K H-03).
  */
 export function normalizeConsumptionHistory(
   history: readonly DailyConsumptionObservation[],
+  asOfDate?: ISODate,
 ): NormalizedConsumptionSeries {
+  if (asOfDate !== undefined) {
+    parseIsoDateUtc(asOfDate);
+  }
+
   if (history.length === 0) {
     return {
       validObservations: [],
       explicitMissingDates: [],
       inferredMissingDaysCount: 0,
+      trailingMissingDaysCount: 0,
+      excludedFutureDatesCount: 0,
       totalMissingDaysCount: 0,
       zeroConsumptionDaysCount: 0,
       validDaysCount: 0,
@@ -50,10 +59,17 @@ export function normalizeConsumptionHistory(
   const validByDate = new Map<ISODate, number>();
   const explicitMissingSet = new Set<ISODate>();
   const allDates: ISODate[] = [];
+  let excludedFutureDatesCount = 0;
 
   for (let i = 0; i < history.length; i += 1) {
     const obs = history[i];
     parseIsoDateUtc(obs.date);
+
+    if (asOfDate !== undefined && obs.date >= asOfDate) {
+      excludedFutureDatesCount += 1;
+      continue;
+    }
+
     allDates.push(obs.date);
 
     if (obs.quantityConsumed === null) {
@@ -81,17 +97,40 @@ export function normalizeConsumptionHistory(
   const sortedAllDates = [...new Set(allDates)].sort(
     (a, b) => parseIsoDateUtc(a) - parseIsoDateUtc(b),
   );
-  const calendarSpanDays =
-    sortedAllDates.length === 0
-      ? 0
-      : diffDaysIsoDate(
-          sortedAllDates[0],
-          sortedAllDates[sortedAllDates.length - 1],
-        ) + 1;
+
+  let trailingMissingDaysCount = 0;
+  let calendarSpanDays = 0;
+
+  if (sortedAllDates.length > 0) {
+    const firstDate = sortedAllDates[0];
+    const lastDate = sortedAllDates[sortedAllDates.length - 1];
+    let effectiveEndDate = lastDate;
+
+    if (asOfDate !== undefined) {
+      const expectedLatestHistoryDate = addDaysIsoDate(asOfDate, -1);
+      if (lastDate < expectedLatestHistoryDate) {
+        trailingMissingDaysCount = diffDaysIsoDate(
+          lastDate,
+          expectedLatestHistoryDate,
+        );
+        effectiveEndDate = expectedLatestHistoryDate;
+      }
+    }
+
+    calendarSpanDays = diffDaysIsoDate(firstDate, effectiveEndDate) + 1;
+  }
 
   const validObservations = Array.from(validByDate.entries())
     .sort((a, b) => parseIsoDateUtc(a[0]) - parseIsoDateUtc(b[0]))
     .map(([date, quantityConsumed]) => ({ date, quantityConsumed }));
+
+  // Explicit missing rows do not make old consumption observations fresh.
+  if (asOfDate !== undefined && validObservations.length > 0) {
+    trailingMissingDaysCount = diffDaysIsoDate(
+      validObservations[validObservations.length - 1].date,
+      addDaysIsoDate(asOfDate, -1),
+    );
+  }
 
   const explicitMissingDates = Array.from(explicitMissingSet).sort(
     (a, b) => parseIsoDateUtc(a) - parseIsoDateUtc(b),
@@ -115,6 +154,8 @@ export function normalizeConsumptionHistory(
     validObservations,
     explicitMissingDates,
     inferredMissingDaysCount,
+    trailingMissingDaysCount,
+    excludedFutureDatesCount,
     totalMissingDaysCount,
     zeroConsumptionDaysCount,
     validDaysCount,
@@ -128,8 +169,9 @@ export function normalizeConsumptionHistory(
  */
 export function calculateAverageDailyUsage(
   history: readonly DailyConsumptionObservation[],
+  asOfDate?: ISODate,
 ): AverageDailyUsageResult {
-  const normalized = normalizeConsumptionHistory(history);
+  const normalized = normalizeConsumptionHistory(history, asOfDate);
   const values = normalized.validObservations.map((o) => o.quantityConsumed);
 
   let totalConsumed = 0;
@@ -155,14 +197,16 @@ export function calculateAverageDailyUsage(
 export function calculateRollingAverage(
   history: readonly DailyConsumptionObservation[],
   windowDays: number = DEFAULT_ROLLING_WINDOW_DAYS,
+  asOfDate?: ISODate,
 ): RollingAverageResult {
   assertPositiveInteger(windowDays, "windowDays");
-  const normalized = normalizeConsumptionHistory(history);
+  const normalized = normalizeConsumptionHistory(history, asOfDate);
   const values = normalized.validObservations.map((o) => o.quantityConsumed);
 
   if (values.length === 0) {
     return {
       rollingAverage: 0,
+      exactRollingAverage: 0,
       requestedWindowDays: windowDays,
       effectiveWindowDays: 0,
       windowTotalConsumed: 0,
@@ -176,8 +220,11 @@ export function calculateRollingAverage(
     windowTotal += slice[i];
   }
 
+  const exactMean = calculateMean(slice);
+
   return {
-    rollingAverage: roundTo(calculateMean(slice), 4),
+    rollingAverage: roundTo(exactMean, 4),
+    exactRollingAverage: exactMean,
     requestedWindowDays: windowDays,
     effectiveWindowDays: slice.length,
     windowTotalConsumed: roundTo(windowTotal, 4),
@@ -195,6 +242,7 @@ export function calculateExponentialSmoothing(
   history: readonly DailyConsumptionObservation[],
   alpha: number = DEFAULT_SMOOTHING_ALPHA,
   initWindow: number = DEFAULT_SMOOTHING_INIT_WINDOW,
+  asOfDate?: ISODate,
 ): ExponentialSmoothingResult {
   if (
     typeof alpha !== "number" ||
@@ -206,12 +254,13 @@ export function calculateExponentialSmoothing(
   }
   assertPositiveInteger(initWindow, "smoothingInitWindow");
 
-  const normalized = normalizeConsumptionHistory(history);
+  const normalized = normalizeConsumptionHistory(history, asOfDate);
   const obs = normalized.validObservations;
 
   if (obs.length === 0) {
     return {
       smoothedDailyDemand: 0,
+      exactSmoothedDailyDemand: 0,
       alpha,
       initialForecast: 0,
       sampleSize: 0,
@@ -240,6 +289,7 @@ export function calculateExponentialSmoothing(
 
   return {
     smoothedDailyDemand: roundTo(currentForecast, 4),
+    exactSmoothedDailyDemand: currentForecast,
     alpha,
     initialForecast: roundTo(initialForecast, 4),
     sampleSize: obs.length,

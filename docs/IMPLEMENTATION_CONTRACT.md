@@ -157,3 +157,17 @@ At minimum test: permission union constrained by memberships; network candidate 
 ## 13. Phase 0C.2 approval record
 
 Project owner explicitly approved DEC-01 through DEC-12 using the modified rules in `PHASE_0C1_FINAL_REVIEW.md`, UUID IDs, Neon pooled runtime/direct migrations, INR demo currency and fixed `scenarioAsOf`. INV-02, INV-03 and INV-04 are deferred to their implementation phases. This contract records that approval; it does not claim tests or application code have been executed.
+
+## 14. Phase 2K approved expiry-date clarification
+
+The owner approved this correction on December 7, 2026 during remediation integration. It resolves H-06 and fixture ambiguity AMB-06.
+
+- The production convention is inclusive. A released batch remains usable throughout its facility-local expiry date. It expires when the local calendar date is later than the batch DATE.
+- `daysUntilExpiry` remains the calendar-date gap, with zero meaning today. Usable calendar days for expiry consumption are `max(0, daysUntilExpiry + 1)`.
+- At arrival, use the recipient facility's timezone to derive the local arrival date. Remaining usable shelf-life days are `max(0, expiryDate - arrivalLocalDate + 1)` in calendar days. Apply this same inclusive count to the minimum shelf-life check and `floor(remainingUsableDays * recipientADU)` cap in section 6.
+- Arrival on the expiry date has one usable calendar day. Arrival after the expiry date is always unsuitable and has zero redistributable quantity, including when demand or the minimum shelf-life policy is missing.
+- Batch-aware forecasting requires an explicit facility timezone. Projection buckets expire only when their expiry DATE precedes the facility-local projection date. Fixed 24-hour forecast intervals retain their existing end-of-interval timestamps.
+- Expiry analysis receives an explicit facility-local as-of date. Exact redistribution arrival timestamps require the recipient timezone. The legacy `expectedDeliveryDays` estimate uses whole calendar-day offsets from that local as-of date. Cross-timezone production callers must supply the exact arrival timestamp and recipient timezone.
+- SCN-03 covers December 6 through December 18 inclusively. Thirteen usable days at ADU 2 give 26 consumed and 64 potentially unused units. The previous 24 and 66 values omitted the usable expiry date.
+
+This clarification preserves configured clinical policy ownership. Missing shelf-life policies continue to require human review.

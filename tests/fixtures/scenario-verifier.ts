@@ -13,6 +13,10 @@ import {
   type SeedTransportPricingProfile,
   type UrgencyTier,
 } from "../../scripts/seed/index";
+import {
+  diffDaysIsoDate,
+  extractFacilityDateFromTimestamp,
+} from "../../src/domain/forecasting/date-utils";
 
 export function batchUsableQuantity(
   batch: SeedMedicineBatch,
@@ -47,8 +51,7 @@ export function computeRollingAdu(
   records: SeedConsumptionRecord[],
   lastNDays?: number,
 ): { adu: number; observations: number } {
-  const slice =
-    lastNDays !== undefined ? records.slice(-lastNDays) : records;
+  const slice = lastNDays !== undefined ? records.slice(-lastNDays) : records;
   if (slice.length === 0) return { adu: 0, observations: 0 };
   const total = slice.reduce((acc, r) => acc + r.quantity, 0);
   return { adu: total / slice.length, observations: slice.length };
@@ -60,6 +63,7 @@ export function projectDailyInventory(params: {
   safetyStockQuantity: number;
   asOf: Date;
   horizonDays: number;
+  facilityTimezone: string;
   confirmedInboundByDayOffset?: Map<number, number>;
 }): {
   initialUsable: number;
@@ -68,7 +72,10 @@ export function projectDailyInventory(params: {
   projectedStockoutAt: string | null;
   dailyEndStock: number[];
 } {
-  const asOfDate = isoDate(params.asOf);
+  const asOfDate = extractFacilityDateFromTimestamp(
+    params.asOf.toISOString(),
+    params.facilityTimezone,
+  );
   const buckets = sortBatchesFefo(params.batches)
     .map((b) => ({
       expiryStr: isoDate(b.expiryDate),
@@ -91,7 +98,10 @@ export function projectDailyInventory(params: {
 
   for (let d = 1; d <= params.horizonDays; d++) {
     const dayDate = utcDay(params.asOf, d);
-    const dayStr = isoDate(dayDate);
+    const dayStr = extractFacilityDateFromTimestamp(
+      dayDate.toISOString(),
+      params.facilityTimezone,
+    );
 
     // Expire buckets where expiryDate < projectionDay
     for (const bucket of buckets) {
@@ -147,6 +157,7 @@ export function estimateExpiryExposure(params: {
   adu: number;
   asOf: Date;
   withinDays: number;
+  facilityTimezone: string;
 }): Array<{
   batchNumber: string;
   expiryDate: string;
@@ -155,7 +166,10 @@ export function estimateExpiryExposure(params: {
   projectedConsumedBeforeExpiry: number;
   potentiallyUnused: number;
 }> {
-  const asOfDate = isoDate(params.asOf);
+  const asOfDate = extractFacilityDateFromTimestamp(
+    params.asOf.toISOString(),
+    params.facilityTimezone,
+  );
   const fefo = sortBatchesFefo(params.batches).filter(
     (b) => batchUsableQuantity(b, asOfDate) > 0,
   );
@@ -165,11 +179,8 @@ export function estimateExpiryExposure(params: {
 
   for (const b of fefo) {
     const usable = batchUsableQuantity(b, asOfDate);
-    const daysUntilExpiry = Math.round(
-      (b.expiryDate.getTime() - utcDay(params.asOf, 0, true).getTime()) /
-        86_400_000,
-    );
-    const totalWindowDemand = Math.max(0, daysUntilExpiry * params.adu);
+    const daysUntilExpiry = diffDaysIsoDate(asOfDate, isoDate(b.expiryDate));
+    const totalWindowDemand = Math.max(0, (daysUntilExpiry + 1) * params.adu);
     const allocatableDemand = Math.max(
       0,
       totalWindowDemand - cumulativeConsumedCapacityUsed,
@@ -279,7 +290,9 @@ export function evaluateDonorCandidate(params: {
       params.recipient.longitude!,
     ).toFixed(3),
   );
-  const roadDistanceKm = Number((params.route.distanceMeters / 1000).toFixed(2));
+  const roadDistanceKm = Number(
+    (params.route.distanceMeters / 1000).toFixed(2),
+  );
   const travelMinutes = Math.round(params.route.durationSeconds / 60);
   const totalEtaMinutes =
     params.handlingTimings.preparationMinutes +
@@ -287,7 +300,10 @@ export function evaluateDonorCandidate(params: {
     travelMinutes +
     params.handlingTimings.receivingMinutes;
   const expectedArrivalAtDate = addMinutes(params.asOf, totalEtaMinutes);
-  const arrivalDateStr = isoDate(expectedArrivalAtDate);
+  const arrivalDateStr = extractFacilityDateFromTimestamp(
+    expectedArrivalAtDate.toISOString(),
+    params.recipient.timezone,
+  );
 
   let deliveryDeadlineAt: string | null = null;
   let deadlineMarginMinutes: number | null = null;
@@ -341,6 +357,7 @@ export function evaluateDonorCandidate(params: {
       safetyStockQuantity: params.donorPolicy.safetyStockQuantity,
       asOf: params.asOf,
       horizonDays: params.donorPolicy.donorReviewPeriodDays,
+      facilityTimezone: params.donor.timezone,
     });
     const minProjected = Math.min(
       donorProj.initialUsable,
@@ -357,10 +374,7 @@ export function evaluateDonorCandidate(params: {
       (acc, b) => acc + batchUsableQuantity(b, asOfDate),
       0,
     );
-    donorSurplus = Math.max(
-      0,
-      usable - params.donorPolicy.safetyStockQuantity,
-    );
+    donorSurplus = Math.max(0, usable - params.donorPolicy.safetyStockQuantity);
   }
 
   if (donorSurplus <= 0) {
@@ -376,9 +390,11 @@ export function evaluateDonorCandidate(params: {
     reasonCodes.push("RECIPIENT_DEMAND_UNKNOWN");
   }
 
-  const arrivalDayUtc = utcDay(expectedArrivalAtDate, 0, true);
   const fefoBatches = sortBatchesFefo(params.donorBatches);
-  let remainingToAllocate = Math.min(donorSurplus, params.recipientNeedAtArrival);
+  let remainingToAllocate = Math.min(
+    donorSurplus,
+    params.recipientNeedAtArrival,
+  );
   let sawTooShortShelfLife = false;
 
   if (remainingToAllocate > params.profile.maxUnitsPerTrip) {
@@ -398,9 +414,8 @@ export function evaluateDonorCandidate(params: {
     const usable = batchUsableQuantity(b, arrivalDateStr);
     if (usable <= 0) continue;
 
-    const remainingShelfLifeDaysAtArrival = Math.round(
-      (b.expiryDate.getTime() - arrivalDayUtc.getTime()) / 86_400_000,
-    );
+    const remainingShelfLifeDaysAtArrival =
+      diffDaysIsoDate(arrivalDateStr, isoDate(b.expiryDate)) + 1;
 
     if (minShelf !== null && remainingShelfLifeDaysAtArrival < minShelf) {
       sawTooShortShelfLife = true;

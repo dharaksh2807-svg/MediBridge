@@ -1,8 +1,8 @@
 /**
  * Inventory projection, stockout prediction, safety-stock breach detection, and reorder point
- * (ALGORITHMS.md §3-§4 & IMPLEMENTATION_CONTRACT.md §5):
+ * (ALGORITHMS.md §3-§4 & IMPLEMENTATION_CONTRACT.md §5-§6):
  * 5. Days of stock remaining (strictly usable on-hand; never counts unreceived inbound)
- * 6. Daily projected inventory (credits confirmed inbound on expected arrival date)
+ * 6. Daily projected inventory (FEFO batch expiry buckets + chronological timestamp inbound bucketing)
  * 7. Predicted stockout date (first end-of-day where closingStock <= 0)
  * 8. Safety-stock breach (first day where stock < safetyStock; strictly separated from stockout)
  * 9. Reorder point (forecastDemandDuringLeadTime + safetyStock)
@@ -10,9 +10,8 @@
 
 import type { ISODateTime } from "@/contracts/dto";
 import {
-  addDaysIsoDate,
-  diffDaysIsoDate,
-  extractIsoDateFromTimestamp,
+  extractFacilityDateFromTimestamp,
+  parseIsoDateUtc,
 } from "./date-utils";
 import {
   assertFiniteNumber,
@@ -25,6 +24,7 @@ import type {
   DailyInventoryProjectionResult,
   DailyProjectedInventoryPoint,
   DaysOfStockRemainingResult,
+  ForecastBatchBucket,
   IncomingSupplyReceipt,
   ISODate,
   PredictedStockoutResult,
@@ -34,6 +34,40 @@ import type {
 
 export const DEFAULT_LEAD_TIME_DAYS = 5;
 export const DEFAULT_SAFETY_STOCK_DAYS = 5;
+
+const MS_PER_DAY = 86_400_000;
+/** Tolerance for IEEE-754 fractional accumulation drift (e.g., 10 - 3 * (10/3)). */
+const STOCKOUT_EPSILON = 1e-9;
+
+function parseTimestampMs(timestamp: ISODateTime, fieldName: string): number {
+  const ms = Date.parse(timestamp);
+  if (!Number.isFinite(ms)) {
+    throw new Error(`Invalid ISO timestamp for ${fieldName}: "${timestamp}".`);
+  }
+  return ms;
+}
+
+type InternalFefoBucket = {
+  expiryDate: ISODate | null;
+  receivedAtMs: number;
+  sortKey: string;
+  remainingQuantity: number;
+};
+
+function compareFefoBuckets(
+  a: InternalFefoBucket,
+  b: InternalFefoBucket,
+): number {
+  if (a.expiryDate !== b.expiryDate) {
+    if (a.expiryDate === null) return 1;
+    if (b.expiryDate === null) return -1;
+    return a.expiryDate < b.expiryDate ? -1 : 1;
+  }
+  if (a.receivedAtMs !== b.receivedAtMs) {
+    return a.receivedAtMs - b.receivedAtMs;
+  }
+  return a.sortKey.localeCompare(b.sortKey);
+}
 
 /**
  * 5. Days of Stock Remaining
@@ -85,23 +119,33 @@ export type DailyProjectionOptions = {
   dailyDemand: readonly DailyForecastDemandPoint[];
   safetyStockQuantity: number;
   incomingSupplies?: readonly IncomingSupplyReceipt[];
+  /** Optional FEFO batch buckets for mid-horizon expiry projection (Phase 2K C-01). */
+  batches?: readonly ForecastBatchBucket[];
+  facilityTimezone?: string;
 };
 
 /**
  * 6. Daily Projected Inventory
- * projectedStock[d] = previousProjectedStock + confirmedReceiptsArrivingOnDay[d] - forecastDemand[d].
+ * projectedStock[d] = previousProjectedStock - expiredOnDay[d] + confirmedReceiptsArrivingInWindow[d] - forecastDemand[d].
  *
- * End-of-day convention (matches tests/fixtures/EXPECTED_OUTPUTS.md):
- * - Day 0 (`asOf`) holds `usableAvailableQuantity` (never adding unreceived inbound).
- * - Day `d` (`asOf + d days`) credits confirmed receipts whose UTC date equals Day `d`.
- * - Closing stock may go negative to represent cumulative projected deficit.
- * - Overdue unreceived confirmed receipts (`arrivalDate <= asOfDate`) are flagged, never added to on-hand.
- * - Unconfirmed receipts (`isConfirmed === false`) are excluded and listed.
+ * Phase 2K remediation guarantees:
+ * - C-01: When `batches` are supplied, depletes FEFO-sorted quantity/expiry buckets and
+ *   expires any remaining bucket when `expiryDay < projectionDay` (IMPLEMENTATION_CONTRACT.md §6).
+ * - H-01: Accumulates stock in full floating-point precision (no per-day 2-decimal rounding drift).
+ * - H-02: Credits confirmed receipts using exact 24h timestamp intervals `(asOf + (d-1)*24h, asOf + d*24h]`,
+ *   so same-day future arrivals are credited on Day 1 and late arrivals are never credited early.
  */
 export function projectDailyInventory(
   options: DailyProjectionOptions,
 ): DailyInventoryProjectionResult {
-  const asOfDate = extractIsoDateFromTimestamp(options.asOf);
+  if (options.batches !== undefined && options.facilityTimezone === undefined) {
+    throw new Error("Batch-aware projection requires the facility timezone.");
+  }
+  const asOfMs = parseTimestampMs(options.asOf, "asOf");
+  const asOfDate = extractFacilityDateFromTimestamp(
+    options.asOf,
+    options.facilityTimezone,
+  );
   assertFiniteNumber(
     options.usableAvailableQuantity,
     "usableAvailableQuantity",
@@ -109,9 +153,13 @@ export function projectDailyInventory(
   assertNonNegative(options.safetyStockQuantity, "safetyStockQuantity");
 
   const incomingSupplies = options.incomingSupplies ?? [];
-  const confirmedByDate = new Map<
-    ISODate,
-    { totalQty: number; referenceIds: string[] }
+  const confirmedByDayOffset = new Map<
+    number,
+    {
+      totalQty: number;
+      referenceIds: string[];
+      receipts: IncomingSupplyReceipt[];
+    }
   >();
   const overdueUnreceivedReferenceIds: string[] = [];
   const excludedUnconfirmedReferenceIds: string[] = [];
@@ -119,78 +167,212 @@ export function projectDailyInventory(
   for (let i = 0; i < incomingSupplies.length; i += 1) {
     const receipt = incomingSupplies[i];
     assertNonNegative(receipt.quantity, `incomingSupplies[${i}].quantity`);
-    const arrivalDate = extractIsoDateFromTimestamp(receipt.expectedArrivalAt);
+    const arrivalMs = parseTimestampMs(
+      receipt.expectedArrivalAt,
+      `incomingSupplies[${i}].expectedArrivalAt`,
+    );
+    if (receipt.expiryDate !== undefined) {
+      parseIsoDateUtc(receipt.expiryDate);
+    }
 
     if (!receipt.isConfirmed) {
       excludedUnconfirmedReferenceIds.push(receipt.referenceId);
       continue;
     }
 
-    const dayDelta = diffDaysIsoDate(asOfDate, arrivalDate);
-    if (dayDelta <= 0) {
-      // Confirmed but not yet received on or before asOf: never count as on-hand stock.
+    // Confirmed receipt with arrival timestamp <= asOf is overdue and still unreceived.
+    if (arrivalMs <= asOfMs) {
       overdueUnreceivedReferenceIds.push(receipt.referenceId);
       continue;
     }
 
-    const bucket = confirmedByDate.get(arrivalDate);
+    // Half-open 24h window: (asOf + (d - 1) * 24h, asOf + d * 24h] -> dayOffset = ceil((arrivalMs - asOfMs) / 24h)
+    const dayOffset = Math.ceil((arrivalMs - asOfMs) / MS_PER_DAY);
+
+    const bucket = confirmedByDayOffset.get(dayOffset);
     if (bucket) {
-      bucket.totalQty = roundTo(bucket.totalQty + receipt.quantity, 2);
+      bucket.totalQty += receipt.quantity;
       bucket.referenceIds.push(receipt.referenceId);
+      bucket.receipts.push(receipt);
     } else {
-      confirmedByDate.set(arrivalDate, {
-        totalQty: roundTo(receipt.quantity, 2),
+      confirmedByDayOffset.set(dayOffset, {
+        totalQty: receipt.quantity,
         referenceIds: [receipt.referenceId],
+        receipts: [receipt],
       });
     }
   }
 
+  const useFefoBuckets = options.batches !== undefined;
+  let fefoBuckets: InternalFefoBucket[] = [];
+  let openingUsableExact = options.usableAvailableQuantity;
+
+  if (useFefoBuckets && options.batches !== undefined) {
+    for (let i = 0; i < options.batches.length; i += 1) {
+      const b = options.batches[i];
+      assertNonNegative(b.usableQuantity, `batches[${i}].usableQuantity`);
+      parseIsoDateUtc(b.expiryDate);
+
+      if (b.qualityStatus !== undefined && b.qualityStatus !== "RELEASED") {
+        continue;
+      }
+      if (b.expiryDate < asOfDate || b.usableQuantity <= 0) {
+        continue;
+      }
+
+      const receivedAtMs = b.receivedAt
+        ? parseTimestampMs(b.receivedAt, `batches[${i}].receivedAt`)
+        : Number.MAX_SAFE_INTEGER;
+
+      fefoBuckets.push({
+        expiryDate: b.expiryDate,
+        receivedAtMs,
+        sortKey: b.batchId ?? b.batchNumber ?? String(i),
+        remainingQuantity: b.usableQuantity,
+      });
+    }
+    fefoBuckets.sort(compareFefoBuckets);
+    openingUsableExact = fefoBuckets.reduce(
+      (sum, b) => sum + b.remainingQuantity,
+      0,
+    );
+  }
+
   const dailyProjections: DailyProjectedInventoryPoint[] = [];
-  let runningStock = roundTo(options.usableAvailableQuantity, 2);
+  let runningStockExact = openingUsableExact;
+  let cumulativeDeficitExact = runningStockExact < 0 ? -runningStockExact : 0;
+  let totalExpiredWithinHorizonExact = 0;
 
   for (let i = 0; i < options.dailyDemand.length; i += 1) {
     const demandPoint = options.dailyDemand[i];
-    const openingStock = runningStock;
-    const arrival = confirmedByDate.get(demandPoint.date);
-    const confirmedIncomingQuantity = arrival ? arrival.totalQty : 0;
+    const demandExact =
+      demandPoint.exactExpectedDemand ?? demandPoint.expectedDemand;
+    assertNonNegative(demandExact, `dailyDemand[${i}].expectedDemand`);
+    const projectionDate = extractFacilityDateFromTimestamp(
+      demandPoint.timestamp,
+      options.facilityTimezone,
+    );
+    const openingStockDisplay =
+      Math.abs(runningStockExact) <= STOCKOUT_EPSILON
+        ? 0
+        : roundTo(runningStockExact, 2);
+
+    const arrival = confirmedByDayOffset.get(demandPoint.dayOffset);
+    const confirmedIncomingExact = arrival ? arrival.totalQty : 0;
     const confirmedIncomingReferenceIds = arrival
       ? [...arrival.referenceIds]
       : [];
 
-    const closingStock = roundTo(
-      openingStock + confirmedIncomingQuantity - demandPoint.expectedDemand,
-      2,
-    );
+    let expiredTodayExact = 0;
+    let closingStockExact: number;
+
+    if (useFefoBuckets) {
+      // 1. Expire any bucket where expiryDate < projectionDay (IMPLEMENTATION_CONTRACT.md §6)
+      const activeBuckets: InternalFefoBucket[] = [];
+      for (let bIdx = 0; bIdx < fefoBuckets.length; bIdx += 1) {
+        const bucket = fefoBuckets[bIdx];
+        if (bucket.expiryDate !== null && bucket.expiryDate < projectionDate) {
+          expiredTodayExact += bucket.remainingQuantity;
+        } else if (bucket.remainingQuantity > STOCKOUT_EPSILON) {
+          activeBuckets.push(bucket);
+        }
+      }
+      fefoBuckets = activeBuckets;
+
+      // 2. Credit confirmed incoming receipts arriving in this day's window
+      if (arrival && arrival.receipts.length > 0) {
+        for (let rIdx = 0; rIdx < arrival.receipts.length; rIdx += 1) {
+          const r = arrival.receipts[rIdx];
+          if (r.expiryDate !== undefined && r.expiryDate < projectionDate) {
+            // An unusable arrival cannot satisfy either backlog or today's demand.
+            expiredTodayExact += r.quantity;
+            continue;
+          }
+          let qtyToAdd = r.quantity;
+          if (cumulativeDeficitExact > 0) {
+            const offset = Math.min(cumulativeDeficitExact, qtyToAdd);
+            cumulativeDeficitExact -= offset;
+            qtyToAdd -= offset;
+          }
+          if (qtyToAdd > STOCKOUT_EPSILON) {
+            fefoBuckets.push({
+              expiryDate: r.expiryDate ?? null,
+              receivedAtMs: Date.parse(r.expectedArrivalAt),
+              sortKey: r.referenceId,
+              remainingQuantity: qtyToAdd,
+            });
+          }
+        }
+        fefoBuckets.sort(compareFefoBuckets);
+      }
+
+      // Includes arrivals already past expiry in this projection interval.
+      totalExpiredWithinHorizonExact += expiredTodayExact;
+
+      // 3. Deplete demand in FEFO order
+      let remainingDemand = demandExact;
+      for (
+        let bIdx = 0;
+        bIdx < fefoBuckets.length && remainingDemand > STOCKOUT_EPSILON;
+        bIdx += 1
+      ) {
+        const bucket = fefoBuckets[bIdx];
+        const consumed = Math.min(bucket.remainingQuantity, remainingDemand);
+        bucket.remainingQuantity -= consumed;
+        remainingDemand -= consumed;
+      }
+      if (remainingDemand > STOCKOUT_EPSILON) {
+        cumulativeDeficitExact += remainingDemand;
+      }
+
+      const remainingPositive = fefoBuckets.reduce(
+        (sum, b) => sum + b.remainingQuantity,
+        0,
+      );
+      closingStockExact = remainingPositive - cumulativeDeficitExact;
+    } else {
+      closingStockExact =
+        runningStockExact + confirmedIncomingExact - demandExact;
+    }
+
+    const isStockout = closingStockExact <= STOCKOUT_EPSILON;
+    const closingStockDisplay =
+      Math.abs(closingStockExact) <= STOCKOUT_EPSILON
+        ? 0
+        : roundTo(closingStockExact, 2);
     const projectedDeficit =
-      closingStock < 0 ? roundTo(Math.abs(closingStock), 2) : 0;
+      closingStockExact < -STOCKOUT_EPSILON
+        ? roundTo(Math.abs(closingStockExact), 2)
+        : 0;
     const isSafetyStockBreached =
       options.safetyStockQuantity > 0
-        ? closingStock < options.safetyStockQuantity
-        : closingStock < 0;
-    const isStockout = closingStock <= 0;
+        ? closingStockExact < options.safetyStockQuantity - STOCKOUT_EPSILON
+        : closingStockExact < -STOCKOUT_EPSILON;
 
     dailyProjections.push({
       dayOffset: demandPoint.dayOffset,
       date: demandPoint.date,
       timestamp: demandPoint.timestamp,
-      openingStock,
-      confirmedIncomingQuantity,
+      openingStock: openingStockDisplay,
+      expiredQuantity: roundTo(expiredTodayExact, 2),
+      confirmedIncomingQuantity: roundTo(confirmedIncomingExact, 2),
       confirmedIncomingReferenceIds,
-      forecastDemand: roundTo(demandPoint.expectedDemand, 4),
-      closingStock,
+      forecastDemand: roundTo(demandExact, 4),
+      closingStock: closingStockDisplay,
       projectedDeficit,
       isSafetyStockBreached,
       isStockout,
     });
 
-    runningStock = closingStock;
+    runningStockExact = closingStockExact;
   }
 
   return {
     asOf: options.asOf,
-    openingUsableStock: roundTo(options.usableAvailableQuantity, 2),
+    openingUsableStock: roundTo(openingUsableExact, 2),
     horizonDays: options.dailyDemand.length,
     dailyProjections,
+    totalExpiredWithinHorizon: roundTo(totalExpiredWithinHorizonExact, 2),
     overdueUnreceivedReferenceIds,
     excludedUnconfirmedReferenceIds,
     provenance: "ESTIMATED",
@@ -331,7 +513,10 @@ export function detectSafetyStockBreach(
     stockAtBreach: firstBreach.closingStock,
     bufferDaysBeforeStockout:
       predictedStockout.daysUntilStockout !== null
-        ? Math.max(0, predictedStockout.daysUntilStockout - firstBreach.dayOffset)
+        ? Math.max(
+            0,
+            predictedStockout.daysUntilStockout - firstBreach.dayOffset,
+          )
         : null,
     provenance: "ESTIMATED",
   };
@@ -349,12 +534,13 @@ export type ReorderPointOptions = {
 /**
  * 9. Reorder Point (ALGORITHMS.md §4)
  * ROP = forecastDemandDuringLeadTime + safetyStock.
- * Reports usable on-hand stock separately from confirmed inbound arriving within lead time.
+ * Reports usable on-hand stock separately from confirmed inbound arriving within lead time
+ * using exact timestamp comparison `(asOf, asOf + leadTimeDays * 24h]` (Phase 2K H-02).
  */
 export function calculateReorderPoint(
   options: ReorderPointOptions,
 ): ReorderPointResult {
-  const asOfDate = extractIsoDateFromTimestamp(options.asOf);
+  const asOfMs = parseTimestampMs(options.asOf, "asOf");
   assertFiniteNumber(
     options.usableAvailableQuantity,
     "usableAvailableQuantity",
@@ -374,17 +560,19 @@ export function calculateReorderPoint(
     2,
   );
 
-  const leadTimeCutoffDate = addDaysIsoDate(asOfDate, leadTimeDays);
+  const leadTimeCutoffMs = asOfMs + leadTimeDays * MS_PER_DAY;
   const incomingSupplies = options.incomingSupplies ?? [];
 
   let confirmedInboundWithinLeadTime = 0;
   for (let i = 0; i < incomingSupplies.length; i += 1) {
     const r = incomingSupplies[i];
+    assertNonNegative(r.quantity, `incomingSupplies[${i}].quantity`);
+    const arrivalMs = parseTimestampMs(
+      r.expectedArrivalAt,
+      `incomingSupplies[${i}].expectedArrivalAt`,
+    );
     if (!r.isConfirmed) continue;
-    const arrivalDate = extractIsoDateFromTimestamp(r.expectedArrivalAt);
-    const daysFromAsOf = diffDaysIsoDate(asOfDate, arrivalDate);
-    const daysUntilCutoff = diffDaysIsoDate(arrivalDate, leadTimeCutoffDate);
-    if (daysFromAsOf > 0 && daysUntilCutoff >= 0) {
+    if (arrivalMs > asOfMs && arrivalMs <= leadTimeCutoffMs) {
       confirmedInboundWithinLeadTime += r.quantity;
     }
   }

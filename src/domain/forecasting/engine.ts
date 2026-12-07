@@ -1,11 +1,14 @@
 /**
- * MediBridge — Phase 2F: Forecasting and Stockout Engine Orchestrator.
+ * MediBridge — Phase 2F / 2K: Forecasting and Stockout Engine Orchestrator.
  * Pure, deterministic TypeScript module producing the approved `ForecastDTO`
  * alongside detailed intermediate and projection structures.
  */
 
 import type { ForecastDTO } from "@/contracts/dto";
-import { resolveAsOfTimestamp } from "./date-utils";
+import {
+  extractFacilityDateFromTimestamp,
+  resolveAsOfTimestamp,
+} from "./date-utils";
 import {
   assessForecastDataQuality,
   calculateForecastDemand,
@@ -38,20 +41,40 @@ import type { ForecastEngineInput, ForecastEngineOutput } from "./types";
 export function runForecastAndStockoutEngine(
   input: ForecastEngineInput,
 ): ForecastEngineOutput {
+  if (input.batches !== undefined && input.facilityTimezone === undefined) {
+    throw new Error("Batch-aware forecasting requires the facility timezone.");
+  }
   const asOf = resolveAsOfTimestamp(
     input.asOf ?? input.inventoryPosition?.asOf,
     input.clock,
   );
+  const asOfDate = extractFacilityDateFromTimestamp(
+    asOf,
+    input.facilityTimezone,
+  );
 
-  // Strictly use usableAvailableQuantity (never add inTransitInboundQuantity to on-hand)
-  const rawUsable =
-    input.inventoryPosition !== undefined
-      ? input.inventoryPosition.usableAvailableQuantity
-      : input.usableAvailableQuantity;
+  // Strictly use usableAvailableQuantity (never add inTransitInboundQuantity to on-hand).
+  // When `batches` are provided without a scalar quantity, derive opening stock from eligible non-expired batches.
+  let rawUsable: number | undefined;
+  if (input.batches !== undefined) {
+    rawUsable = input.batches.reduce((sum, b) => {
+      if (b.qualityStatus !== undefined && b.qualityStatus !== "RELEASED") {
+        return sum;
+      }
+      if (b.expiryDate < asOfDate || b.usableQuantity <= 0) {
+        return sum;
+      }
+      return sum + b.usableQuantity;
+    }, 0);
+  } else if (input.inventoryPosition !== undefined) {
+    rawUsable = input.inventoryPosition.usableAvailableQuantity;
+  } else {
+    rawUsable = input.usableAvailableQuantity;
+  }
 
   if (rawUsable === undefined) {
     throw new Error(
-      "Either `inventoryPosition` or `usableAvailableQuantity` must be provided.",
+      "Either `batches`, `inventoryPosition`, or `usableAvailableQuantity` must be provided.",
     );
   }
   assertFiniteNumber(rawUsable, "usableAvailableQuantity");
@@ -74,27 +97,31 @@ export function runForecastAndStockoutEngine(
   const leadTimeDays = config.leadTimeDays ?? DEFAULT_LEAD_TIME_DAYS;
   const safetyStockDays = config.safetyStockDays ?? DEFAULT_SAFETY_STOCK_DAYS;
 
-  // 1. Average daily usage
+  // 1. Average daily usage (anchored to asOfDate)
   const averageDailyUsage = calculateAverageDailyUsage(
     input.consumptionHistory,
+    asOfDate,
   );
 
-  // 2. Rolling average
+  // 2. Rolling average (anchored to asOfDate)
   const rollingAverage = calculateRollingAverage(
     input.consumptionHistory,
     rollingWindowDays,
+    asOfDate,
   );
 
-  // 3. Exponential smoothing baseline
+  // 3. Exponential smoothing baseline (anchored to asOfDate)
   const exponentialSmoothing = calculateExponentialSmoothing(
     input.consumptionHistory,
     smoothingAlpha,
     smoothingInitWindow,
+    asOfDate,
   );
 
   // 4. Forecast demand
   const forecastDemand = calculateForecastDemand(input.consumptionHistory, {
     asOf,
+    facilityTimezone: input.facilityTimezone,
     method,
     horizonDays,
     rollingWindowDays,
@@ -112,25 +139,27 @@ export function runForecastAndStockoutEngine(
   } else {
     assertNonNegative(safetyStockDays, "config.safetyStockDays");
     safetyStockQuantity = roundTo(
-      forecastDemand.forecastDailyDemand * safetyStockDays,
+      forecastDemand.exactForecastDailyDemand * safetyStockDays,
       2,
     );
     safetyStockSource = "DERIVED_FROM_DAYS";
   }
 
-  // 5. Days of stock remaining (on-hand only)
+  // 5. Days of stock remaining (on-hand only, using exact demand to prevent rounding drift)
   const daysOfStockRemaining = calculateDaysOfStockRemaining(
     usableAvailableQuantity,
-    forecastDemand.forecastDailyDemand,
+    forecastDemand.exactForecastDailyDemand,
   );
 
-  // 6. Daily projected inventory
+  // 6. Daily projected inventory (FEFO batch expiry + exact timestamp inbound bucketing)
   const dailyProjection = projectDailyInventory({
     asOf,
     usableAvailableQuantity,
     dailyDemand: forecastDemand.dailyDemand,
     safetyStockQuantity,
     incomingSupplies: input.incomingSupplies,
+    batches: input.batches,
+    facilityTimezone: input.facilityTimezone,
   });
 
   // 7. Predicted stockout date
@@ -148,18 +177,20 @@ export function runForecastAndStockoutEngine(
   const reorderPoint = calculateReorderPoint({
     asOf,
     usableAvailableQuantity,
-    forecastDailyDemand: forecastDemand.forecastDailyDemand,
+    forecastDailyDemand: forecastDemand.exactForecastDailyDemand,
     safetyStockQuantity,
     leadTimeDays,
     incomingSupplies: input.incomingSupplies,
   });
 
-  // 10. Forecast uncertainty / data-quality indicator
+  // 10. Forecast uncertainty / data-quality indicator (anchored to asOf)
   const dataQualityIndicator = assessForecastDataQuality(
     input.consumptionHistory,
     {
       forecastDailyDemand: forecastDemand.forecastDailyDemand,
       method,
+      asOf,
+      facilityTimezone: input.facilityTimezone,
       rollingWindowDays,
       smoothingAlpha,
       expectedHistoryDays,
@@ -178,6 +209,12 @@ export function runForecastAndStockoutEngine(
   if (safetyStockBreach.willBreachWithinHorizon) {
     reasonCodes.push("SAFETY_STOCK_BREACH_PROJECTED");
   }
+  if (dailyProjection.totalExpiredWithinHorizon > 0) {
+    reasonCodes.push("MID_HORIZON_BATCH_EXPIRY_PROJECTED");
+  }
+  if (input.batches === undefined) {
+    reasonCodes.push("BATCH_EXPIRY_DATA_NOT_SUPPLIED");
+  }
   if (dailyProjection.overdueUnreceivedReferenceIds.length > 0) {
     reasonCodes.push("OVERDUE_UNRECEIVED_INBOUND_EXCLUDED");
   }
@@ -187,8 +224,16 @@ export function runForecastAndStockoutEngine(
 
   const assumptions = [
     ...dataQualityIndicator.assumptions,
-    "Unreceived inbound supply is excluded from current on-hand stock and credited only on confirmed expected arrival dates.",
+    "Unreceived inbound supply is excluded from current on-hand stock and credited only within exact 24-hour arrival intervals after asOf.",
     "End-of-day stockout convention: stockout occurs on the first day closingStock <= 0; safety-stock breach occurs on the first day stock < safetyStockQuantity.",
+    ...(input.batches !== undefined
+      ? [
+          "Daily stock projection depletes FEFO-sorted batch buckets and expires any remaining bucket when expiryDate < projectionDay.",
+        ]
+      : [
+          "Batch inventory was not supplied. Mid-horizon expiry losses are not modeled.",
+        ]),
+    `Facility calendar timezone: ${input.facilityTimezone ?? "UTC (legacy default)"}.`,
   ];
 
   const forecast: ForecastDTO = {

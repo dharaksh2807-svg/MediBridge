@@ -1,5 +1,5 @@
 /**
- * MediBridge — Phase 2H: Emergency Prioritisation Engine
+ * MediBridge — Phase 2H / 2K: Emergency Prioritisation Engine
  * Module 6: Deterministic operational escalation flags.
  *
  * Guides human reviewers and downstream transfer workflows without ever
@@ -13,6 +13,7 @@ import type {
   EligibilityAndSafetyResult,
   EmergencyPrioritisationConfig,
   EscalationFlag,
+  ForecastDataQualityTag,
   ServiceDisruptionRiskResult,
   StockoutUrgencyResult,
 } from "./types";
@@ -25,6 +26,7 @@ export function evaluateEscalationFlags(
   serviceDisruptionRisk: ServiceDisruptionRiskResult,
   provenanceSummary: DataProvenanceSummary,
   config: EmergencyPrioritisationConfig,
+  forecastDataQuality: ForecastDataQualityTag = "UNSPECIFIED",
 ): readonly EscalationFlag[] {
   const flags: EscalationFlag[] = [];
 
@@ -81,6 +83,18 @@ export function evaluateEscalationFlags(
     });
   }
 
+  if (demandSurge.level === "INSUFFICIENT_BASELINE") {
+    flags.push({
+      code: "INSUFFICIENT_DEMAND_BASELINE",
+      severity: "MEDIUM",
+      requiresImmediateAction: false,
+      summary:
+        "Historical baseline daily usage is zero or missing; demand surge risk cannot be verified reliably.",
+      recommendedOperationalAction:
+        "Verify consumption ledger completeness before relying on demand surge indicators.",
+    });
+  }
+
   if (
     eligibilityAndSafety.isEligibleForRedistribution &&
     (serviceDisruptionRisk.level === "CRITICAL" ||
@@ -107,6 +121,43 @@ export function evaluateEscalationFlags(
         "Medicine criticality is unconfigured; conservative fallback score applied.",
       recommendedOperationalAction:
         "Have an authorized administrator configure Medicine.configuredCriticality or StockPolicy.criticalityOverride.",
+    });
+  }
+
+  if (serviceDisruptionRisk.requiresManualConfiguration) {
+    flags.push({
+      code: "MISSING_SERVICE_DEPENDENCY_CONFIGURATION",
+      severity: "MEDIUM",
+      requiresImmediateAction: false,
+      summary:
+        "Facility service dependency is unconfigured; conservative fallback score applied instead of zero.",
+      recommendedOperationalAction:
+        "Configure StockPolicy.serviceDependencyScore or dependentUnits for this facility-medicine pair.",
+    });
+  }
+
+  if (
+    forecastDataQuality === "LIMITED" ||
+    forecastDataQuality === "INSUFFICIENT"
+  ) {
+    flags.push({
+      code: "FORECAST_DATA_QUALITY_LOW",
+      severity: forecastDataQuality === "INSUFFICIENT" ? "HIGH" : "MEDIUM",
+      requiresImmediateAction: false,
+      summary: `Upstream demand forecast dataQuality is ${forecastDataQuality}; predicted stockout timing carries elevated uncertainty.`,
+      recommendedOperationalAction:
+        "Audit recent consumption records and verify physical batch counts before finalizing redistribution quantities.",
+    });
+  }
+
+  if (stockoutUrgency.replenishmentCoverage.overdueUnreceivedQuantity > 0) {
+    flags.push({
+      code: "OVERDUE_REPLENISHMENT_UNRECEIVED",
+      severity: "HIGH",
+      requiresImmediateAction: eligibilityAndSafety.isEligibleForRedistribution,
+      summary: `Confirmed inbound supply (${stockoutUrgency.replenishmentCoverage.overdueUnreceivedQuantity} units) is past its expected arrival timestamp and remains unreceived; excluded from timely coverage.`,
+      recommendedOperationalAction:
+        "Contact supplier or logistics carrier to verify shipment status and arrange bridge redistribution if needed.",
     });
   }
 

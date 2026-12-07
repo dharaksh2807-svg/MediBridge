@@ -2,18 +2,16 @@ import type { BatchDTO, Quantity, UUID } from "@/contracts/dto";
 
 export type DataProvenance = "VERIFIED" | "ESTIMATED" | "SIMULATED";
 
+export type ExpiryDayCountConvention = "INCLUSIVE";
+
+export type ForecastDataQualityTag =
+  "SUFFICIENT" | "LIMITED" | "INSUFFICIENT" | "UNSPECIFIED";
+
 export type ExpiryRiskLevel =
-  | "EXPIRED"
-  | "EXCLUDED"
-  | "CRITICAL"
-  | "HIGH"
-  | "MEDIUM"
-  | "LOW";
+  "EXPIRED" | "EXCLUDED" | "CRITICAL" | "HIGH" | "MEDIUM" | "LOW";
 
 export type RedistributionSuitabilityStatus =
-  | "SUITABLE"
-  | "UNSUITABLE"
-  | "UNKNOWN";
+  "SUITABLE" | "UNSUITABLE" | "UNKNOWN";
 
 export type ExclusionReasonCode =
   | "EXPIRED"
@@ -34,24 +32,39 @@ export type RiskExplanationCode =
   | "SHORT_REMAINING_SHELF_LIFE"
   | "FEFO_QUEUE_DELAY_EXPOSURE"
   | "FULLY_CONSUMED_BEFORE_EXPIRY"
+  | "EXPIRES_BEFORE_ARRIVAL"
   | "SHELF_LIFE_POLICY_MISSING"
   | "INSUFFICIENT_POST_DELIVERY_SHELF_LIFE"
   | "STORAGE_REQUIREMENT_MISMATCH"
+  | "STORAGE_CAPABILITY_UNVERIFIED"
+  | "COLD_CHAIN_TRANSIT_LIMIT_EXCEEDED"
+  | "COLD_CHAIN_TRANSIT_UNVERIFIED"
   | "HANDLING_RESTRICTION_MISMATCH"
+  | "HANDLING_CAPABILITY_UNVERIFIED"
   | "RECIPIENT_DEMAND_UNKNOWN"
   | "RECIPIENT_CANNOT_CONSUME_IN_TIME"
-  | "SUITABLE_FOR_REDISTRIBUTION";
+  | "SUITABLE_FOR_REDISTRIBUTION"
+  | "FORECAST_DATA_QUALITY_LIMITED"
+  | "FORECAST_DATA_QUALITY_INSUFFICIENT"
+  | "FORECAST_DATA_QUALITY_UNSPECIFIED";
 
 export type ExpiryBatchInput = BatchDTO & {
   receivedAt?: string | null;
   unitCostMinor?: number | null;
   storageRequirements?: readonly string[];
   handlingRestrictions?: readonly string[];
+  /** Optional maximum permitted cold-chain transit duration in minutes (IMPLEMENTATION_CONTRACT.md §6). */
+  maxColdChainTransitMinutes?: number | null;
   provenance?: DataProvenance;
 };
 
 export interface RedistributionContext {
   readonly expectedDeliveryDays: number;
+  /** Exact arrival and recipient timezone take precedence over estimated calendar-day offsets. */
+  readonly expectedArrivalAt?: string;
+  readonly recipientTimezone?: string;
+  /** Optional exact transport transit duration in minutes for cold-chain transit validation. */
+  readonly expectedTransitMinutes?: number | null;
   readonly recipientDailyConsumptionRate: number | null;
   readonly minRemainingShelfLifeAtArrivalDays?: number | null;
   readonly recipientSupportedStorage?: readonly string[];
@@ -65,6 +78,11 @@ export interface ExpiryPolicyConfig {
   readonly highRiskShelfLifeDays: number;
   readonly mediumRiskShelfLifeDays: number;
   readonly minRedistributionQuantity: number;
+  /**
+   * Production policy counts the expiry date as one usable calendar day.
+   * Exclusive counting is rejected at runtime, including untyped callers.
+   */
+  readonly expiryDayCountConvention: ExpiryDayCountConvention;
 }
 
 export const DEFAULT_EXPIRY_POLICY: ExpiryPolicyConfig = {
@@ -72,6 +90,7 @@ export const DEFAULT_EXPIRY_POLICY: ExpiryPolicyConfig = {
   highRiskShelfLifeDays: 30,
   mediumRiskShelfLifeDays: 60,
   minRedistributionQuantity: 1,
+  expiryDayCountConvention: "INCLUSIVE",
 };
 
 export interface RiskExplanation {
@@ -93,6 +112,7 @@ export interface BatchEligibilityResult {
 export interface RedistributionAssessment {
   readonly status: RedistributionSuitabilityStatus;
   readonly requiresHumanReview: boolean;
+  /** Inclusive usable calendar days in the recipient timezone. Zero after expiry. */
   readonly remainingShelfLifeAtArrivalDays: number;
   readonly recipientProjectedConsumableQuantity: number | null;
   readonly maxRedistributableQuantity: Quantity;
@@ -119,7 +139,10 @@ export interface BatchExpiryProjection {
   readonly fefoRank: number | null;
   readonly exclusionReasons: readonly ExclusionReasonCode[];
   readonly projectedConsumedQuantity: number;
+  /** Future expiry exposure strictly for eligible usable stock (Phase 2K M-02). */
   readonly potentiallyUnusedQuantity: number;
+  /** Physical quantity already past expiryDate (reported separately from potentiallyUnusedQuantity). */
+  readonly alreadyExpiredQuantity: Quantity;
   readonly expiryExposureRatio: number;
   readonly expiryExposureValueMinor: number | null;
   readonly riskLevel: ExpiryRiskLevel;
@@ -133,6 +156,10 @@ export interface ExpiryEngineInput {
   readonly dailyConsumptionRate: number;
   readonly redistributionContext?: RedistributionContext;
   readonly policy?: Partial<ExpiryPolicyConfig>;
+  /** Upstream ForecastDTO.dataQuality propagated into expiry estimates (Phase 2K M-04). */
+  readonly forecastDataQuality?: "SUFFICIENT" | "LIMITED" | "INSUFFICIENT";
+  /** Optional upstream forecast assumptions to carry into the expiry report. */
+  readonly forecastAssumptions?: readonly string[];
 }
 
 export interface ExpiryIntelligenceSummary {
@@ -147,8 +174,14 @@ export interface ExpiryIntelligenceSummary {
   readonly totalExpiredBucketQuantity: Quantity;
   readonly totalUsableQuantity: Quantity;
   readonly totalProjectedConsumedQuantity: number;
+  /** Future potentially-unused usable stock across eligible batches only (Phase 2K M-02). */
   readonly totalPotentiallyUnusedQuantity: number;
+  /** Already-expired physical stock reported separately from future exposure (Phase 2K M-02). */
+  readonly totalAlreadyExpiredQuantity: Quantity;
   readonly totalExpiryExposureValueMinor: number | null;
+  readonly totalAlreadyExpiredValueMinor: number | null;
+  readonly forecastDataQuality: ForecastDataQualityTag;
+  readonly uncertaintyFlags: readonly RiskExplanation[];
   readonly redistributionCandidateBatchIds: readonly UUID[];
   readonly humanReviewRequiredBatchIds: readonly UUID[];
   readonly totalRecommendedRedistributionQuantity: Quantity;

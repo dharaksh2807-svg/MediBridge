@@ -201,6 +201,7 @@ describe("MediBridge reproducible scenario fixtures & expected outputs", () => {
       safetyStockQuantity: recPolicy.safetyStockQuantity,
       asOf,
       horizonDays: recPolicy.forecastHorizonDays,
+      facilityTimezone: recipient.timezone,
     });
 
     expect(proj.initialUsable).toBe(fixture.expected.usableAvailableQuantity);
@@ -359,6 +360,7 @@ describe("MediBridge reproducible scenario fixtures & expected outputs", () => {
       adu,
       asOf,
       withinDays: 30,
+      facilityTimezone: requireFacility(dataset, expInfo.facilityCode).timezone,
     });
     expect(exposures[0]).toMatchObject({
       batchNumber: expInfo.batchNumber,
@@ -440,6 +442,7 @@ describe("MediBridge reproducible scenario fixtures & expected outputs", () => {
       safetyStockQuantity: recPolicy.safetyStockQuantity,
       asOf,
       horizonDays: 30,
+      facilityTimezone: requireFacility(dataset, "DEMO-F").timezone,
     });
     expect(preSimProj.daysOfSupply).toBe(sim.preSurgeDaysOfSupply);
 
@@ -449,6 +452,7 @@ describe("MediBridge reproducible scenario fixtures & expected outputs", () => {
       safetyStockQuantity: recPolicy.safetyStockQuantity,
       asOf,
       horizonDays: 30,
+      facilityTimezone: requireFacility(dataset, "DEMO-F").timezone,
     });
     expect(Number(whatIfProj.daysOfSupply!.toFixed(2))).toBe(
       sim.whatIfDaysOfSupply,

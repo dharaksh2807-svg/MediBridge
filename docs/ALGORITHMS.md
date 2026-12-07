@@ -222,3 +222,9 @@ These rules supersede conflicting draft formulas above. See `IMPLEMENTATION_CONT
 7. **Transport constraints:** Cold-chain compatibility and max cold-chain transit minutes are hard constraints. Derive cold-chain surcharge server-side from medicine storage requirements. Cap per-trip quantity at maxUnitsPerTrip with CAPPED_BY_VEHICLE_CAPACITY. Cost per unit is null when delivered quantity <= 0.
 8. **Emergency order:** Sort by urgency tier (CRITICAL_IMMINENT, HIGH, MODERATE, LOW) first; clamped weighted score [0,1] is only a tie-breaker.
 9. **Money and clock:** Persist integer minor units with INR demo currency. All time-sensitive calculations accept injected clock; demo/test use fixed scenarioAsOf.
+
+## Phase 2K approved inclusive expiry policy
+
+The owner-approved clarification in `IMPLEMENTATION_CONTRACT.md` section 14 resolves H-06 and AMB-06. Count the facility-local expiry date as usable. Donor expiry consumption uses `max(0, calendarDateGap + 1)`. Recipient remaining shelf life, minimum shelf-life checks and consumption caps use the same inclusive count from the recipient-local arrival date. Arrival after expiry always has zero transferable quantity. Batch-aware forecasting requires the facility timezone and expires a bucket when `expiryDay < localProjectionDay`.
+
+SCN-03 now projects 26 consumed and 64 unused units. Its previous 24 and 66 estimates excluded the expiry date despite that date being usable.

@@ -1,5 +1,5 @@
 /**
- * MediBridge — Phase 2H: Emergency Prioritisation Engine
+ * MediBridge — Phase 2H / 2K: Emergency Prioritisation Engine
  * Module 2: Deterministic demand surge detection.
  *
  * Uses configurable ratio thresholds (recent / baseline) and optional
@@ -32,14 +32,16 @@ export function evaluateDemandSurge(
   const dailyDelta = roundMetric(recentDailyUsage - baselineDailyUsage, 3);
 
   if (baselineDailyUsage <= 0) {
+    // Phase 2K H-07: Emit a MEDIUM uncertainty reason code even when both baseline and recent are 0
+    // so missing/zero historical demand is never silently treated as verified zero surge.
     const score = recentDailyUsage > 0 ? 0.5 : 0;
     const reason = buildReasonCode(
       "SURGE_INSUFFICIENT_BASELINE",
       "DEMAND_SURGE",
-      recentDailyUsage > 0 ? "MEDIUM" : "INFO",
+      "MEDIUM",
       recentDailyUsage > 0
-        ? `Recent consumption is ${recentDailyUsage}/day with no positive historical baseline; flagged as emerging demand.`
-        : "No baseline or recent consumption recorded.",
+        ? `Recent consumption is ${recentDailyUsage}/day with no positive historical baseline; flagged as emerging demand with uncertain surge ratio.`
+        : "No positive historical baseline or recent consumption recorded; demand surge ratio is uncertain.",
       {
         baselineDailyUsage,
         recentDailyUsage,
@@ -80,7 +82,11 @@ export function evaluateDemandSurge(
 
   let score = 0;
   if (level === "EXTREME_SURGE") {
-    const excess = Math.min(1, (surgeRatio - extremeRatio) / extremeRatio);
+    // Phase 2K H-04: Clamp excess >= 0 so z-score-promoted EXTREME_SURGE stays in [0.85, 1.00].
+    const excess = Math.max(
+      0,
+      Math.min(1, (surgeRatio - extremeRatio) / extremeRatio),
+    );
     score = clampUnitScore(0.85 + excess * 0.15);
   } else if (level === "HIGH_SURGE") {
     const span = extremeRatio - highRatio;

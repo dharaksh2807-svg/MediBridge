@@ -198,6 +198,7 @@ export function projectEligibleBatchesFEFO(
       exclusionReasons: [],
       projectedConsumedQuantity,
       potentiallyUnusedQuantity,
+      alreadyExpiredQuantity: 0,
       expiryExposureRatio,
       expiryExposureValueMinor,
       riskLevel,
@@ -258,11 +259,11 @@ export function buildIneligibleBatchProjection(
     }
   }
 
-  const expiredUnits = isExpired ? Math.max(0, batch.physicalQuantity) : 0;
-  const expiryExposureValueMinor =
-    isExpired && typeof batch.unitCostMinor === "number"
-      ? Math.round(expiredUnits * batch.unitCostMinor)
-      : null;
+  // Phase 2K M-02: Report already-expired physical stock in `alreadyExpiredQuantity`
+  // rather than conflating it with future usable `potentiallyUnusedQuantity`.
+  const alreadyExpiredQuantity = isExpired
+    ? Math.max(0, batch.physicalQuantity)
+    : 0;
 
   return {
     batchId: batch.id,
@@ -282,9 +283,10 @@ export function buildIneligibleBatchProjection(
     fefoRank: null,
     exclusionReasons,
     projectedConsumedQuantity: 0,
-    potentiallyUnusedQuantity: expiredUnits,
-    expiryExposureRatio: isExpired && expiredUnits > 0 ? 1 : 0,
-    expiryExposureValueMinor,
+    potentiallyUnusedQuantity: 0,
+    alreadyExpiredQuantity,
+    expiryExposureRatio: 0,
+    expiryExposureValueMinor: null,
     riskLevel: isExpired ? "EXPIRED" : "EXCLUDED",
     redistribution: null,
     explanations,

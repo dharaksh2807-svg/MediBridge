@@ -1,5 +1,5 @@
 /**
- * MediBridge — Phase 2F: Forecasting & Stockout Engine Types.
+ * MediBridge — Phase 2F / 2K: Forecasting & Stockout Engine Types.
  *
  * Consumes approved shared DTOs from `@/contracts/dto` without modifying
  * any shared contract or Prisma schema.
@@ -23,21 +23,13 @@ export type ForecastMethod = ForecastDTO["method"]; // "ROLLING_AVERAGE" | "EXPO
 export type ForecastDataQuality = ForecastDTO["dataQuality"]; // "SUFFICIENT" | "LIMITED" | "INSUFFICIENT"
 
 export type ForecastUncertaintyLevel =
-  | "LOW"
-  | "MEDIUM"
-  | "HIGH"
-  | "INSUFFICIENT_DATA";
+  "LOW" | "MEDIUM" | "HIGH" | "INSUFFICIENT_DATA";
 
 export type DemandTrendDirection =
-  | "INCREASING"
-  | "DECREASING"
-  | "STABLE"
-  | "INSUFFICIENT_DATA";
+  "INCREASING" | "DECREASING" | "STABLE" | "INSUFFICIENT_DATA";
 
 export type SeasonalityStatus =
-  | "INSUFFICIENT_DATA"
-  | "NONE_DETECTED"
-  | "WEEKLY_VARIATION_DETECTED";
+  "INSUFFICIENT_DATA" | "NONE_DETECTED" | "WEEKLY_VARIATION_DETECTED";
 
 /**
  * Pure clock interface matching `src/server/clock.ts` without importing `server-only`.
@@ -50,6 +42,19 @@ export type ForecastingClock = {
  * ISO calendar date in YYYY-MM-DD (UTC or facility-local calendar date).
  */
 export type ISODate = string;
+
+/**
+ * Batch-level FEFO bucket used for mid-horizon expiry-aware daily projections
+ * (IMPLEMENTATION_CONTRACT.md §6, ALGORITHMS.md §12 #2).
+ */
+export type ForecastBatchBucket = {
+  batchId?: UUID;
+  batchNumber?: string;
+  usableQuantity: Quantity;
+  expiryDate: ISODate;
+  receivedAt?: ISODateTime | null;
+  qualityStatus?: string;
+};
 
 /**
  * Historical daily consumption observation.
@@ -76,6 +81,7 @@ export type IncomingSupplyReceipt = {
   quantity: Quantity;
   expectedArrivalAt: ISODateTime;
   originalExpectedArrivalAt?: ISODateTime;
+  expiryDate?: ISODate;
   isConfirmed: boolean;
   provenance?: DataProvenance;
 };
@@ -118,6 +124,13 @@ export type ForecastEngineInput = {
    * Must NEVER include unreceived inbound supply.
    */
   usableAvailableQuantity?: Quantity;
+  /**
+   * Optional FEFO batch buckets enabling mid-horizon batch expiry modeling
+   * (`expiryDay < projectionDay` per IMPLEMENTATION_CONTRACT.md §6).
+   */
+  batches?: readonly ForecastBatchBucket[];
+  /** Required with batch data. Scalar-only legacy callers default to UTC. */
+  facilityTimezone?: string;
   /** Fixed ISO timestamp (`scenarioAsOf`) or injected clock. Required for determinism. */
   asOf?: ISODateTime;
   clock?: ForecastingClock;
@@ -133,6 +146,8 @@ export type NormalizedConsumptionSeries = {
   validObservations: Array<{ date: ISODate; quantityConsumed: number }>;
   explicitMissingDates: ISODate[];
   inferredMissingDaysCount: number;
+  trailingMissingDaysCount: number;
+  excludedFutureDatesCount: number;
   totalMissingDaysCount: number;
   zeroConsumptionDaysCount: number;
   validDaysCount: number;
@@ -150,6 +165,7 @@ export type AverageDailyUsageResult = {
 
 export type RollingAverageResult = {
   rollingAverage: number;
+  exactRollingAverage: number;
   requestedWindowDays: number;
   effectiveWindowDays: number;
   windowTotalConsumed: number;
@@ -164,6 +180,7 @@ export type ExponentialSmoothingPoint = {
 
 export type ExponentialSmoothingResult = {
   smoothedDailyDemand: number;
+  exactSmoothedDailyDemand: number;
   alpha: number;
   initialForecast: number;
   sampleSize: number;
@@ -176,11 +193,14 @@ export type DailyForecastDemandPoint = {
   date: ISODate;
   timestamp: ISODateTime;
   expectedDemand: number;
+  /** Full-precision demand used internally to prevent cumulative fractional rounding drift. */
+  exactExpectedDemand?: number;
 };
 
 export type ForecastDemandResult = {
   method: ForecastMethod;
   forecastDailyDemand: number;
+  exactForecastDailyDemand: number;
   horizonDays: number;
   totalForecastDemand: number;
   dailyDemand: DailyForecastDemandPoint[];
@@ -202,6 +222,7 @@ export type DailyProjectedInventoryPoint = {
   date: ISODate;
   timestamp: ISODateTime;
   openingStock: number;
+  expiredQuantity: number;
   confirmedIncomingQuantity: number;
   confirmedIncomingReferenceIds: string[];
   forecastDemand: number;
@@ -218,6 +239,8 @@ export type DailyInventoryProjectionResult = {
   openingUsableStock: number;
   horizonDays: number;
   dailyProjections: DailyProjectedInventoryPoint[];
+  /** Total units expired mid-horizon across FEFO buckets when `batches` are supplied. */
+  totalExpiredWithinHorizon: number;
   /** Confirmed receipts with expectedArrivalAt <= asOf (still unreceived; never added to on-hand). */
   overdueUnreceivedReferenceIds: string[];
   /** Unconfirmed receipts (proposed transfers, draft/submitted POs) excluded from projection. */
@@ -284,10 +307,11 @@ export type ForecastDataQualityResult = {
   demandSurgeRatio: number | null;
   /** Day-of-week seasonality check (requires >= 28 valid days; never inferred below threshold). */
   seasonalityStatus: SeasonalityStatus;
+  /** Null when sample size < 2 (insufficient data to estimate variance). */
   heuristicDailyDemandBand: {
     lower: number;
     upper: number;
-  };
+  } | null;
   reasonCodes: string[];
   assumptions: string[];
   clinicalValidationStatus: "UNVALIDATED_PROTOTYPE_BASELINE";

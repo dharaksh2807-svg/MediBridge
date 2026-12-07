@@ -1,5 +1,5 @@
 /**
- * MediBridge — Phase 2H: Emergency Prioritisation Engine
+ * MediBridge — Phase 2H / 2K: Emergency Prioritisation Engine
  * Main orchestrator: evaluates individual facility-medicine needs and sorts
  * multi-facility emergency queues deterministically.
  */
@@ -25,6 +25,7 @@ import type {
   EmergencyPrioritisationConfig,
   EmergencyPrioritisationInput,
   EmergencyPrioritisationResult,
+  ForecastDataQualityTag,
   StructuredReasonCode,
 } from "./types";
 
@@ -83,6 +84,8 @@ export function evaluateEmergencyPriority(
 ): EmergencyPrioritisationResult {
   const config = resolveConfig(configOrOverrides);
   const asOfIso = parseClockTimestamp(input.asOf, "asOf").toISOString();
+  const forecastDataQuality: ForecastDataQualityTag =
+    input.forecastDataQuality ?? "UNSPECIFIED";
 
   const stockoutUrgency = evaluateStockoutUrgency(input, config);
   const demandSurge = evaluateDemandSurge(input.demandSurge, config);
@@ -121,6 +124,7 @@ export function evaluateEmergencyPriority(
     serviceDisruptionRisk,
     provenanceSummary,
     config,
+    forecastDataQuality,
   );
 
   const reasonCodes: StructuredReasonCode[] = [
@@ -130,6 +134,21 @@ export function evaluateEmergencyPriority(
     ...serviceDisruptionRisk.reasons,
     ...demandSurge.reasons,
   ];
+
+  if (
+    forecastDataQuality === "LIMITED" ||
+    forecastDataQuality === "INSUFFICIENT"
+  ) {
+    reasonCodes.push(
+      buildReasonCode(
+        "FORECAST_DATA_QUALITY_DEGRADED",
+        "DATA_PROVENANCE",
+        forecastDataQuality === "INSUFFICIENT" ? "HIGH" : "MEDIUM",
+        `Upstream forecast dataQuality is ${forecastDataQuality}; stockout predictions carry elevated uncertainty.`,
+        { forecastDataQuality },
+      ),
+    );
+  }
 
   if (!provenanceSummary.allInputsVerified) {
     reasonCodes.push(
@@ -158,6 +177,7 @@ export function evaluateEmergencyPriority(
     facilityId: input.facilityId,
     medicineId: input.medicineId,
     asOfIso,
+    forecastDataQuality,
     eligibilityAndSafety,
     priorityScore,
     stockoutUrgency,

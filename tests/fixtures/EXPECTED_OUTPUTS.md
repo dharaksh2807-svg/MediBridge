@@ -80,7 +80,7 @@
 ### Scenario 3 (`SCN-03-APPROACHING-EXPIRY`): Batch Approaching Expiry
 - **Medicine:** `SYN-MED-03` (Azithromycin 500mg Tablet, `HIGH`), Recipient `DEMO-F` (`minRemainingShelfLifeDays = 10`, `usable = 15`, `ADU = 5.0`, `daysOfSupply = 3.0`, `need = 35`, `projectedStockoutAt = "2026-12-09T00:00:00.000Z"`)
 - **Donor `DEMO-E`:**
-  - `B-E-M03-01`: `90` usable expiring `+12d` (`2026-12-18`); at `DEMO-E` `ADU = 2.0`, local consumption before expiry = `24` -> **`potentiallyUnused = 66`**
+  - `B-E-M03-01` has `90` usable units and expires on `2026-12-18`, a calendar gap of `12d`. The inclusive window contains December 6 through December 18, or `13` usable calendar days. At `DEMO-E` `ADU = 2.0`, estimated local consumption is `26` and **`potentiallyUnused = 64`**. Phase 2K corrects the earlier `24` consumed and `66` unused values, which omitted consumption on the expiry date.
   - `B-E-M03-03` (`30` quarantined) is excluded
   - `donorSurplus = 166`, `feasible = true`, `transferableQuantity = 35` from `B-E-M03-01` (`12d >= 10d`), ETA `85 min`, Margin `+4145 min`, Simulated cost `36380` paise (`1039` paise/unit)
 - **Donor `DEMO-G` (Contrast Rejection):**

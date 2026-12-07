@@ -1,12 +1,16 @@
 /**
- * MediBridge — Phase 2H: Emergency Prioritisation Engine
+ * MediBridge — Phase 2H / 2K: Emergency Prioritisation Engine
  * Module 1: Stockout urgency calculation & confirmed inbound replenishment analysis.
  *
  * Uses injected `asOf` clock (never `Date.now()`).
- * Counts only confirmed inbound supply per IMPLEMENTATION_CONTRACT.md §5:
+ * Counts only confirmed future inbound supply per IMPLEMENTATION_CONTRACT.md §5:
  * - Transfers: RESERVED, DISPATCHED, IN_TRANSIT, PARTIALLY_RECEIVED
  * - Purchase orders: APPROVED, ORDERED
- * Draft/submitted POs and proposed/pending transfers are explicitly excluded.
+ * - Overdue unreceived shipments (`etaHours <= 0`) are excluded (Phase 2K C-02).
+ * - Multiple confirmed future shipments are evaluated chronologically with runway chaining (Phase 2K H-08).
+ * - Prevents double-counting when `predictedStockoutIncludesConfirmedReplenishment` is true (Phase 2K H-08).
+ * - Computes remaining time to delivery deadline correctly so routine shortages do not fire
+ *   spurious tight-window escalations (Phase 2K H-05).
  */
 
 import {
@@ -155,8 +159,12 @@ export function evaluateStockoutUrgency(
         : null;
 
   const rawBand = classifyStockoutBand(rawStockoutHours, config);
+  const hourlyConsumption = estimateHourlyConsumption(input, rawStockoutHours);
+  const forecastAlreadyIncludesReplenishment = Boolean(
+    input.predictedStockoutIncludesConfirmedReplenishment,
+  );
 
-  const timelyCutoffHours =
+  const initialTimelyCutoffHours =
     rawStockoutHours === null
       ? coverageHorizonHours
       : rawStockoutHours <= 0
@@ -165,8 +173,14 @@ export function evaluateStockoutUrgency(
 
   let confirmedTimelyQuantity = 0;
   let confirmedLateQuantity = 0;
+  let overdueUnreceivedQuantity = 0;
   let unconfirmedExcludedQuantity = 0;
   let earliestConfirmedArrivalHours: number | null = null;
+
+  const futureConfirmedShipments: Array<{
+    shipment: ExpectedReplenishmentItem;
+    etaHours: number;
+  }> = [];
 
   for (const shipment of input.expectedReplenishment) {
     if (shipment.remainingQuantity <= 0) {
@@ -191,6 +205,12 @@ export function evaluateStockoutUrgency(
     );
     const etaHours = diffHours(arrivalDate, asOfDate);
 
+    // Phase 2K C-02: Overdue unreceived shipments (etaHours <= 0) must NEVER be counted as timely.
+    if (etaHours <= 0) {
+      overdueUnreceivedQuantity += shipment.remainingQuantity;
+      continue;
+    }
+
     if (
       earliestConfirmedArrivalHours === null ||
       etaHours < earliestConfirmedArrivalHours
@@ -198,30 +218,57 @@ export function evaluateStockoutUrgency(
       earliestConfirmedArrivalHours = etaHours;
     }
 
-    if (etaHours <= timelyCutoffHours) {
+    futureConfirmedShipments.push({ shipment, etaHours });
+  }
+
+  // Phase 2K H-08: Evaluate confirmed future shipments chronologically so each timely
+  // arrival extends the runway cutoff for subsequent shipments.
+  futureConfirmedShipments.sort((a, b) => {
+    if (a.etaHours !== b.etaHours) {
+      return a.etaHours - b.etaHours;
+    }
+    return a.shipment.referenceId.localeCompare(b.shipment.referenceId);
+  });
+
+  let chainedRunwayHours: number | null = rawStockoutHours;
+  let finalTimelyCutoffHours = initialTimelyCutoffHours;
+
+  for (const { shipment, etaHours } of futureConfirmedShipments) {
+    const currentCutoffHours =
+      chainedRunwayHours === null
+        ? coverageHorizonHours
+        : chainedRunwayHours <= 0
+          ? 0
+          : Math.max(0, chainedRunwayHours - bufferHours);
+
+    finalTimelyCutoffHours = currentCutoffHours;
+
+    if (etaHours <= currentCutoffHours) {
       confirmedTimelyQuantity += shipment.remainingQuantity;
+      // Only extend runway here if rawStockoutHours does NOT already include confirmed replenishment.
+      if (
+        !forecastAlreadyIncludesReplenishment &&
+        chainedRunwayHours !== null &&
+        chainedRunwayHours > 0
+      ) {
+        if (hourlyConsumption > 0) {
+          chainedRunwayHours = roundMetric(
+            chainedRunwayHours + shipment.remainingQuantity / hourlyConsumption,
+            4,
+          );
+        } else {
+          chainedRunwayHours = null;
+        }
+      }
     } else {
       confirmedLateQuantity += shipment.remainingQuantity;
     }
   }
 
-  const hourlyConsumption = estimateHourlyConsumption(input, rawStockoutHours);
-
-  let effectiveStockoutHours: number | null = rawStockoutHours;
-  if (
-    confirmedTimelyQuantity > 0 &&
-    rawStockoutHours !== null &&
-    rawStockoutHours > 0
-  ) {
-    if (hourlyConsumption > 0) {
-      effectiveStockoutHours = roundMetric(
-        rawStockoutHours + confirmedTimelyQuantity / hourlyConsumption,
-        4,
-      );
-    } else {
-      effectiveStockoutHours = null;
-    }
-  }
+  const effectiveStockoutHours: number | null =
+    forecastAlreadyIncludesReplenishment
+      ? rawStockoutHours
+      : chainedRunwayHours;
 
   const parsedDeadlineAt =
     input.requiredDeliveryDeadlineAt !== null
@@ -250,9 +297,14 @@ export function evaluateStockoutUrgency(
       ? roundMetric(effectiveStockoutHours / 24, 3)
       : null;
 
+  // Phase 2K H-05: Measure remaining minutes until delivery deadline (or negative breach margin
+  // when stockout occurs before the required deadline), rather than recovering the safety buffer.
   const deliveryDeadlineMarginMinutes =
-    effectiveStockoutHours !== null && deliveryDeadlineHours !== null
-      ? roundMetric((effectiveStockoutHours - deliveryDeadlineHours) * 60, 2)
+    deliveryDeadlineHours !== null
+      ? effectiveStockoutHours !== null &&
+        effectiveStockoutHours < deliveryDeadlineHours
+        ? roundMetric((effectiveStockoutHours - deliveryDeadlineHours) * 60, 2)
+        : roundMetric(deliveryDeadlineHours * 60, 2)
       : null;
 
   const isDeliveryDeadlineBreached =
@@ -368,7 +420,20 @@ export function evaluateStockoutUrgency(
   }
 
   // Replenishment reason codes
-  if (coversHorizonDeficit) {
+  if (forecastAlreadyIncludesReplenishment && confirmedTimelyQuantity > 0) {
+    reasons.push(
+      buildReasonCode(
+        "REPLENISHMENT_ALREADY_INCLUDED_IN_FORECAST",
+        "REPLENISHMENT",
+        "INFO",
+        `Confirmed inbound supply (${confirmedTimelyQuantity} units) is already incorporated in predictedStockoutAt; runway was not double-counted.`,
+        {
+          confirmedTimelyQuantity,
+          effectiveStockoutHours,
+        },
+      ),
+    );
+  } else if (coversHorizonDeficit) {
     reasons.push(
       buildReasonCode(
         "STOCKOUT_MITIGATED_BY_CONFIRMED_SUPPLY",
@@ -404,17 +469,32 @@ export function evaluateStockoutUrgency(
     );
   }
 
+  if (overdueUnreceivedQuantity > 0) {
+    reasons.push(
+      buildReasonCode(
+        "REPLENISHMENT_OVERDUE_UNRECEIVED_EXCLUDED",
+        "REPLENISHMENT",
+        "HIGH",
+        `Overdue unreceived confirmed supply (${overdueUnreceivedQuantity} units with expectedArrivalAt <= asOf) was excluded from timely replenishment.`,
+        {
+          overdueUnreceivedQuantity,
+          rawStockoutHours,
+        },
+      ),
+    );
+  }
+
   if (confirmedLateQuantity > 0 && rawStockoutHours !== null) {
     reasons.push(
       buildReasonCode(
         "REPLENISHMENT_ARRIVES_AFTER_STOCKOUT",
         "REPLENISHMENT",
         "HIGH",
-        `Confirmed inbound supply of ${confirmedLateQuantity} units arrives after the safe stockout cutoff (${roundMetric(timelyCutoffHours, 2)}h) or lacks an ETA and cannot prevent stockout.`,
+        `Confirmed inbound supply of ${confirmedLateQuantity} units arrives after the safe stockout cutoff (${roundMetric(finalTimelyCutoffHours, 2)}h) or lacks an ETA and cannot prevent stockout.`,
         {
           confirmedLateQuantity,
           rawStockoutHours,
-          timelyCutoffHours: roundMetric(timelyCutoffHours, 2),
+          timelyCutoffHours: roundMetric(finalTimelyCutoffHours, 2),
           earliestConfirmedArrivalHours,
         },
       ),
@@ -439,6 +519,7 @@ export function evaluateStockoutUrgency(
   const replenishmentCoverage: ReplenishmentCoverageSummary = {
     confirmedTimelyQuantity,
     confirmedLateQuantity,
+    overdueUnreceivedQuantity,
     unconfirmedExcludedQuantity,
     coversHorizonDeficit,
     earliestConfirmedArrivalHours,

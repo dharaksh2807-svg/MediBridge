@@ -35,7 +35,8 @@ export const EXPIRY_FEFO_FIXTURES: readonly CoreAlgorithmFixture<
   {
     id: "EF-01-YESTERDAY-TODAY-TOMORROW-TIMEZONE",
     category: "EXPIRY_FEFO",
-    title: "Expiry date evaluated against facility-local date across UTC midnight boundary",
+    title:
+      "Expiry date evaluated against facility-local date across UTC midnight boundary",
     status: "DETERMINISTIC",
     specReferences: [
       "docs/ALGORITHMS.md §5, §12 rule 2, §13 ('Batch expires today / yesterday / tomorrow under chosen timezone rule')",
@@ -102,7 +103,8 @@ export const EXPIRY_FEFO_FIXTURES: readonly CoreAlgorithmFixture<
   {
     id: "EF-02-EXCLUDED-BUCKETS-AND-QUALITY-STATUS",
     category: "EXPIRY_FEFO",
-    title: "Non-RELEASED, quarantined, reserved, and expired quantities excluded from usable & FEFO",
+    title:
+      "Non-RELEASED, quarantined, reserved, and expired quantities excluded from usable & FEFO",
     status: "DETERMINISTIC",
     specReferences: [
       "docs/ALGORITHMS.md §1, §5, §13 ('Quarantined and expired stock excluded')",
@@ -168,7 +170,8 @@ export const EXPIRY_FEFO_FIXTURES: readonly CoreAlgorithmFixture<
   {
     id: "EF-03-FEFO-TIE-BREAK-ORDER",
     category: "EXPIRY_FEFO",
-    title: "Equal-expiry FEFO tie-breaks by receivedAt ASC, then stable UUID id ASC",
+    title:
+      "Equal-expiry FEFO tie-breaks by receivedAt ASC, then stable UUID id ASC",
     status: "DETERMINISTIC",
     specReferences: [
       "docs/ALGORITHMS.md §5 line 76, §13 ('Equal expiry FEFO tie-break')",
@@ -234,7 +237,8 @@ export const EXPIRY_FEFO_FIXTURES: readonly CoreAlgorithmFixture<
   {
     id: "EF-04-SHELF-LIFE-DEMAND-CAP",
     category: "EXPIRY_FEFO",
-    title: "Per-batch transfer quantity capped by floor(remainingShelfLifeDaysAtArrival * recipientADU)",
+    title:
+      "Per-batch transfer quantity capped by floor(remainingShelfLifeDaysAtArrival * recipientADU)",
     status: "DETERMINISTIC",
     specReferences: [
       "docs/ALGORITHMS.md §12 rule 6",
@@ -252,7 +256,7 @@ export const EXPIRY_FEFO_FIXTURES: readonly CoreAlgorithmFixture<
         {
           id: "00000000-0000-4000-8000-000000000331",
           batchNumber: "EF-SHORT-REJECT",
-          expiryDate: "2026-12-15", // 9 days < min 10
+          expiryDate: "2026-12-14", // 9 inclusive usable days < min 10
           receivedAt: "2026-10-01T08:00:00.000Z",
           qualityStatus: "RELEASED",
           physicalQuantity: 40,
@@ -263,7 +267,7 @@ export const EXPIRY_FEFO_FIXTURES: readonly CoreAlgorithmFixture<
         {
           id: "00000000-0000-4000-8000-000000000332",
           batchNumber: "EF-CAPPED-NEAR",
-          expiryDate: "2026-12-17", // 11 days >= min 10 -> floor(11 * 2.5) = 27
+          expiryDate: "2026-12-16", // 11 inclusive usable days >= min 10 -> floor(11 * 2.5) = 27
           receivedAt: "2026-10-05T08:00:00.000Z",
           qualityStatus: "RELEASED",
           physicalQuantity: 40,
@@ -293,17 +297,18 @@ export const EXPIRY_FEFO_FIXTURES: readonly CoreAlgorithmFixture<
       rejectionCodes: [],
     },
     explanation:
-      "Using exclusive calendar-day difference (expiryDate - arrivalDate): EF-SHORT-REJECT has 9 days (< 10 minRemainingShelfLifeDays) and is skipped. EF-CAPPED-NEAR has 11 days (>= 10), so its demand cap is floor(11 * 2.5) = floor(27.5) = 27 units (even though 40 are usable). The remaining 23 units of the 50-unit need are allocated from EF-LONG-FILL.",
+      "Inclusive usable calendar days count the expiry date. EF-SHORT-REJECT has 9 days (< 10 minRemainingShelfLifeDays) and is skipped. EF-CAPPED-NEAR has 11 days (>= 10), so its demand cap is floor(11 * 2.5) = floor(27.5) = 27 units. The remaining 23 units of the 50-unit need are allocated from EF-LONG-FILL. Phase 2K adjusts the two expiry dates to preserve these boundary conditions under the approved policy.",
     boundaryConditions: [
       "9 days vs 10-day minimum tests off-by-one rejection boundary.",
       "Fractional product (11 * 2.5 = 27.5) verifies Math.floor (27), never Math.round (28).",
-      "Note: depends on exclusive day-difference convention (see AMB-06 for inclusive-day review).",
+      "Inclusive expiry-date policy approved in Phase 2K resolves AMB-06.",
     ],
   },
   {
     id: "EF-05-NULL-MIN-SHELF-LIFE-POLICY",
     category: "EXPIRY_FEFO",
-    title: "Null StockPolicy.minRemainingShelfLifeDays emits SHELF_LIFE_POLICY_MISSING without inventing a default",
+    title:
+      "Null StockPolicy.minRemainingShelfLifeDays emits SHELF_LIFE_POLICY_MISSING without inventing a default",
     status: "DETERMINISTIC",
     specReferences: [
       "docs/ALGORITHMS.md §5 line 84, §12 rule 6",
@@ -346,8 +351,8 @@ export const EXPIRY_FEFO_FIXTURES: readonly CoreAlgorithmFixture<
   {
     id: "EF-06-EXPIRY-EXPOSURE-DAY-COUNT-AMBIGUITY",
     category: "EXPIRY_FEFO",
-    title: "Potential expiry exposure day count (inclusive vs exclusive of expiryDate)",
-    status: "AMBIGUOUS_BUSINESS_RULE",
+    title: "Inclusive expiry-date exposure under the Phase 2K approved policy",
+    status: "DETERMINISTIC",
     specReferences: [
       "docs/ALGORITHMS.md §5 (potentiallyUnused = max(0, usableBatchQuantity - projectedConsumptionAllocatedBeforeExpiry))",
       "docs/IMPLEMENTATION_CONTRACT.md §2.2, §6",
@@ -371,29 +376,15 @@ export const EXPIRY_FEFO_FIXTURES: readonly CoreAlgorithmFixture<
         },
       ],
     },
-    expected: null,
-    ambiguity: {
-      ambiguityId: "AMB-06",
-      title: "Inclusive vs exclusive day count for daysUntilExpiry and cross-timezone arrival expiry",
-      conflictingOrMissingRule:
-        "Because a batch with expiryDate === currentDate is usable on its expiryDate (expiryDate < currentDate is expired), between 2026-12-06 and 2026-12-10 there are 4 day-differences (Dec 6->10) but 5 usable calendar days (Dec 6, 7, 8, 9, 10). ALGORITHMS.md §5 and IMPLEMENTATION_CONTRACT.md §6 do not specify whether daysUntilExpiry / remainingShelfLifeDaysAtArrival is (expiryDate - asOfDate) or (expiryDate - asOfDate + 1), nor which facility timezone governs cross-timezone transfers.",
-      sourceDocs: [
-        "docs/ALGORITHMS.md §5",
-        "docs/IMPLEMENTATION_CONTRACT.md §2.2, §6, §9",
-        "tests/fixtures/scenario-verifier.ts lines 168-171 (uses exclusive difference = 4 days)",
-      ],
-      candidateInterpretations: [
-        "Exclusive difference (expiryDate - asOfDate = 4 days): projectedConsumed = 4 * 5 = 20 -> potentiallyUnused = 10.",
-        "Inclusive usable days (expiryDate - asOfDate + 1 = 5 days): projectedConsumed = 5 * 5 = 25 -> potentiallyUnused = 5.",
-      ],
-      blockingQuestion:
-        "Should daysUntilExpiry and remainingShelfLifeDaysAtArrival count exclusive day differences (expiryDate - date) or inclusive usable days (expiryDate - date + 1)?",
+    expected: {
+      potentiallyUnusedByBatchNumber: { "EF-EXP-B1": 5 },
+      reasonCodes: ["PROJECTED_UNUSED_BEFORE_EXPIRY"],
     },
     explanation:
-      "At ADU = 5, the 1-day difference between exclusive (4 days -> 20 consumed, 10 exposed) and inclusive (5 days -> 25 consumed, 5 exposed) changes potentiallyUnused by 100%.",
+      "Phase 2K resolves AMB-06 with inclusive facility-local calendar days. December 6 through December 10 gives 5 days, so ADU 5 consumes 25 units and exposes 5 units.",
     boundaryConditions: [
-      "A batch expiring today (2026-12-06) has daysUntilExpiry = 0 (exclusive) vs 1 (inclusive).",
-      "Same ambiguity affects remainingShelfLifeDaysAtArrival in the donor pre-expiry transfer cap.",
+      "A batch expiring today has calendar gap 0 and 1 usable calendar day.",
+      "Recipient remaining shelf life uses the same inclusive count in the recipient timezone.",
     ],
   },
 ];

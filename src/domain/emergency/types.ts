@@ -1,5 +1,5 @@
 /**
- * MediBridge — Phase 2H: Emergency Prioritisation Engine
+ * MediBridge — Phase 2H / 2K: Emergency Prioritisation Engine
  * Pure TypeScript domain contracts aligned with:
  * - docs/IMPLEMENTATION_CONTRACT.md (binding Phase 1 baseline)
  * - docs/ALGORITHMS.md (§6 & §12 #8, #9)
@@ -14,6 +14,12 @@
  */
 
 export type DataProvenance = "VERIFIED" | "ESTIMATED" | "SIMULATED";
+
+export type ForecastDataQualityTag =
+  | "SUFFICIENT"
+  | "LIMITED"
+  | "INSUFFICIENT"
+  | "UNSPECIFIED";
 
 /** Canonical Prisma `Criticality` enum values. */
 export type Criticality = "CRITICAL" | "HIGH" | "NORMAL" | "LOW";
@@ -118,6 +124,8 @@ export type ReasonCodeId =
   | "STOCKOUT_MITIGATED_BY_CONFIRMED_SUPPLY"
   | "STOCKOUT_PARTIALLY_EXTENDED_BY_CONFIRMED_SUPPLY"
   | "REPLENISHMENT_ARRIVES_AFTER_STOCKOUT"
+  | "REPLENISHMENT_OVERDUE_UNRECEIVED_EXCLUDED"
+  | "REPLENISHMENT_ALREADY_INCLUDED_IN_FORECAST"
   | "REPLENISHMENT_UNCONFIRMED_EXCLUDED"
   | "SURGE_EXTREME"
   | "SURGE_HIGH"
@@ -130,6 +138,8 @@ export type ReasonCodeId =
   | "SERVICE_RISK_HIGH"
   | "SERVICE_RISK_MODERATE"
   | "SERVICE_RISK_LOW_OR_MINIMAL"
+  | "SERVICE_DEPENDENCY_MISSING_CONSERVATIVE_FALLBACK"
+  | "FORECAST_DATA_QUALITY_DEGRADED"
   | "PROVENANCE_CONTAINS_SIMULATED_OR_ESTIMATED_DATA";
 
 export type EscalationFlagCode =
@@ -138,6 +148,10 @@ export type EscalationFlagCode =
   | "DEMAND_SURGE_ALERT"
   | "CRITICAL_SERVICE_CONTINUITY_RISK"
   | "MISSING_CRITICALITY_CONFIGURATION"
+  | "MISSING_SERVICE_DEPENDENCY_CONFIGURATION"
+  | "INSUFFICIENT_DEMAND_BASELINE"
+  | "FORECAST_DATA_QUALITY_LOW"
+  | "OVERDUE_REPLENISHMENT_UNRECEIVED"
   | "UNCONFIRMED_REPLENISHMENT_EXCLUDED"
   | "REPLENISHMENT_ARRIVES_TOO_LATE"
   | "SIMULATED_OR_ESTIMATED_INPUTS";
@@ -218,7 +232,15 @@ export interface EmergencyPrioritisationInput {
    * stockout is predicted within the planning horizon.
    */
   readonly predictedStockoutAt: string | Date | null;
+  /**
+   * Set to `true` when `predictedStockoutAt` already incorporates confirmed inbound
+   * replenishment (e.g. directly from `ForecastDTO.projectedStockoutAt`), preventing
+   * double-counting of `expectedReplenishment` (Phase 2K H-08). Default: `false`.
+   */
+  readonly predictedStockoutIncludesConfirmedReplenishment?: boolean;
   readonly stockoutPredictionProvenance: DataProvenance;
+  /** Optional upstream `ForecastDTO.dataQuality` propagated into uncertainty flags (Phase 2K M-04). */
+  readonly forecastDataQuality?: "SUFFICIENT" | "LIMITED" | "INSUFFICIENT";
   /** Explicit criticality configuration, or `null`/`undefined` when missing. */
   readonly criticalityConfig: MedicineCriticalityConfig | null | undefined;
   readonly demandSurge: DemandSurgeInput;
@@ -281,6 +303,8 @@ export interface EmergencyPrioritisationConfig {
   readonly criticalityScores: Readonly<Record<Criticality, number>>;
   /** Deterministic conservative [0, 1] fallback score when criticality config is missing. */
   readonly missingCriticalityFallbackScore: number;
+  /** Deterministic conservative [0, 1] fallback score when service dependency config is missing (Phase 2K H-07). */
+  readonly missingServiceDependencyFallbackScore: number;
   /** Normalized [0, 1] weights for optional facility service units. */
   readonly serviceUnitWeights: Readonly<Record<FacilityServiceUnit, number>>;
   /** Multiplier applied when a therapeutic substitute is available (0 < f <= 1). */
@@ -293,13 +317,14 @@ export interface EmergencyPrioritisationConfig {
   readonly confirmedTransferStatuses: readonly ReplenishmentStatus[];
   /** Confirmed PO statuses counted as reliable inbound (IMPLEMENTATION_CONTRACT.md §5). */
   readonly confirmedPurchaseOrderStatuses: readonly ReplenishmentStatus[];
-  /** Max hours until stockout for CRITICAL medicine to trigger hard safety override. */
+  /** Max hours until stockout for CRITICAL medicine to trigger hard safety override (must be <= criticalOrSurgeImminentDays * 24). */
   readonly safetyOverrideImmediateHours: number;
 }
 
 export interface ReplenishmentCoverageSummary {
   readonly confirmedTimelyQuantity: number;
   readonly confirmedLateQuantity: number;
+  readonly overdueUnreceivedQuantity: number;
   readonly unconfirmedExcludedQuantity: number;
   readonly coversHorizonDeficit: boolean;
   readonly earliestConfirmedArrivalHours: number | null;
@@ -346,6 +371,8 @@ export interface ServiceDisruptionRiskResult {
   readonly level: ServiceDisruptionRiskLevel;
   /** Normalized [0, 1] facility service disruption risk score. */
   readonly score: number;
+  readonly isConfigured: boolean;
+  readonly requiresManualConfiguration: boolean;
   readonly highestImpactUnit: FacilityServiceUnit | null;
   readonly hasTherapeuticSubstitute: boolean;
   readonly reasons: readonly StructuredReasonCode[];
@@ -386,6 +413,7 @@ export interface EmergencyPrioritisationResult {
   readonly facilityId: string;
   readonly medicineId: string;
   readonly asOfIso: string;
+  readonly forecastDataQuality: ForecastDataQualityTag;
   /** Stage 1: Hard eligibility, canonical urgencyTier, and safety constraints. */
   readonly eligibilityAndSafety: EligibilityAndSafetyResult;
   /** Stage 2: Clamped [0, 1] weighted tie-breaker score (strictly after Stage 1). */
