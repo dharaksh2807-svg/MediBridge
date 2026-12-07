@@ -148,7 +148,7 @@ export function selectSupplierOffer(
   }
 
   const hasValidLeadTime = isValidPositiveInt(selected.leadTimeDays);
-  const effectiveLeadTimeDays = hasValidLeadTime
+  const effectiveLeadTimeDays = isValidPositiveInt(selected.leadTimeDays)
     ? selected.leadTimeDays
     : config.fallbackLeadTimeDays;
   const leadTimeSource = hasValidLeadTime
