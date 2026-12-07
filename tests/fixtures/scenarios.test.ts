@@ -5,7 +5,10 @@ import {
   SCENARIO_AS_OF,
   SEED_VERSION,
 } from "../../scripts/seed/index";
-import { seedSyntheticDataset } from "../../scripts/seed/run";
+import {
+  SEED_CREATE_CHUNK_SIZE,
+  seedSyntheticDataset,
+} from "../../scripts/seed/run";
 import {
   createSyntheticFixtureDataset,
   getBatches,
@@ -738,6 +741,7 @@ describe("seedSyntheticDataset runner transactional safeguards", () => {
   };
 
   it("applies full synthetic dataset atomically on an empty database", async () => {
+    const dataset = buildSyntheticDataset({ scenarioAsOf: SCENARIO_AS_OF });
     const { db, tx, createManySpy } = makeTxMock();
     const res = await seedSyntheticDataset(db as never, {
       scenarioAsOf: SCENARIO_AS_OF,
@@ -747,7 +751,41 @@ describe("seedSyntheticDataset runner transactional safeguards", () => {
     expect(res.counts.facilities).toBe(10);
     expect(res.counts.medicines).toBe(30);
     expect(tx.idempotencyRecord.create).toHaveBeenCalledTimes(1);
-    expect(createManySpy).toHaveBeenCalledTimes(24);
+    const expectedCalls =
+      22 +
+      Math.ceil(dataset.consumptionRecords.length / SEED_CREATE_CHUNK_SIZE) +
+      Math.ceil(dataset.inventoryLedgerEntries.length / SEED_CREATE_CHUNK_SIZE);
+    expect(createManySpy).toHaveBeenCalledTimes(expectedCalls);
+    const insertedRows = createManySpy.mock.calls.reduce(
+      (sum, [arg]) => sum + ((arg as { data: unknown[] }).data?.length ?? 0),
+      0,
+    );
+    const expectedTotalRows =
+      dataset.roles.length +
+      dataset.facilities.length +
+      dataset.users.length +
+      dataset.userRoles.length +
+      dataset.facilityMemberships.length +
+      dataset.medicines.length +
+      dataset.suppliers.length +
+      dataset.supplierMedicines.length +
+      dataset.transportPricingProfiles.length +
+      dataset.routeCache.length +
+      dataset.stockPolicies.length +
+      dataset.medicineBatches.length +
+      dataset.consumptionRecords.length +
+      dataset.purchaseOrders.length +
+      dataset.purchaseOrderLines.length +
+      dataset.recommendations.length +
+      dataset.recommendationCandidates.length +
+      dataset.transfers.length +
+      dataset.transferLineBatches.length +
+      dataset.transferEvents.length +
+      dataset.inventoryLedgerEntries.length +
+      dataset.simulationRuns.length +
+      dataset.decisionExplanations.length +
+      dataset.auditEvents.length;
+    expect(insertedRows).toBe(expectedTotalRows);
   });
 
   it("is idempotent on repeat run with matching SCENARIO_AS_OF", async () => {

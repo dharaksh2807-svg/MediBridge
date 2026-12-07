@@ -56,7 +56,7 @@ export async function getIntelligenceSnapshot(
   ctx: ServiceContext,
   query: IntelligenceQuery = {},
   selection: Selection = {},
-  internal: { tx?: Tx; networkSummary?: boolean } = {},
+  internal: { tx?: Tx; networkSummary?: boolean; facilityIds?: string[] } = {},
 ): Promise<IntelligenceSnapshot> {
   query = intelligenceQuerySchema.parse(query);
   selection = recalculateIntelligenceSchema.parse(selection);
@@ -70,7 +70,11 @@ export async function getIntelligenceSnapshot(
         where: {
           id: selection.facilityIds
             ? { in: selection.facilityIds }
-            : internal.networkSummary ? undefined : scopeFilter(ctx, query.facilityId),
+            : internal.facilityIds
+              ? { in: internal.facilityIds }
+              : internal.networkSummary
+                ? undefined
+                : scopeFilter(ctx, query.facilityId),
         },
         orderBy: { id: "asc" },
       }),

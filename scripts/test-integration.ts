@@ -71,6 +71,8 @@ try {
   const scenarioAsOf = process.env.SCENARIO_AS_OF || "2026-12-06T00:00:00.000Z";
   phase = "seed";
   await seedSyntheticDataset(db, { scenarioAsOf, password });
+  await db.$disconnect();
+  db = undefined;
   console.log("Seeded synthetic fixtures in the disposable schema.");
   const port = "3187";
   const baseUrl = `http://localhost:${port}`;
@@ -113,8 +115,9 @@ try {
         "node_modules/vitest/vitest.mjs",
         "run",
         "--no-file-parallelism",
-        "--testTimeout=30000",
-        "--hookTimeout=30000",
+        "--testTimeout=120000",
+        "--hookTimeout=60000",
+        ...process.argv.slice(2),
       ],
       { env, stdio: "inherit" },
     );

@@ -13,6 +13,17 @@ import {
   isoDate,
 } from "./ids";
 
+export const SEED_CREATE_CHUNK_SIZE = 2000;
+
+async function createManyChunked<T>(
+  rows: readonly T[],
+  insert: (batch: T[]) => Promise<unknown>,
+): Promise<void> {
+  for (let offset = 0; offset < rows.length; offset += SEED_CREATE_CHUNK_SIZE) {
+    await insert(rows.slice(offset, offset + SEED_CREATE_CHUNK_SIZE));
+  }
+}
+
 export type SeedRunResult = {
   status: "APPLIED" | "APPLIED_ADDITIVE" | "ALREADY_APPLIED";
   counts: Record<string, number>;
@@ -137,9 +148,10 @@ export async function seedSyntheticDataset(
         await tx.routeCache.createMany({ data: dataset.routeCache });
         await tx.stockPolicy.createMany({ data: dataset.stockPolicies });
         await tx.medicineBatch.createMany({ data: dataset.medicineBatches });
-        // Bound network payloads while preserving the single atomic seed transaction.
-        for (let offset = 0; offset < dataset.consumptionRecords.length; offset += 500)
-          await tx.consumptionRecord.createMany({ data: dataset.consumptionRecords.slice(offset, offset + 500) });
+        // Bound per-query parameters under PostgreSQL/Prisma limits while preserving a single atomic transaction.
+        await createManyChunked(dataset.consumptionRecords, (data) =>
+          tx.consumptionRecord.createMany({ data }),
+        );
         await tx.purchaseOrder.createMany({ data: dataset.purchaseOrders });
         await tx.purchaseOrderLine.createMany({
           data: dataset.purchaseOrderLines,
@@ -153,9 +165,9 @@ export async function seedSyntheticDataset(
           data: dataset.transferLineBatches,
         });
         await tx.transferEvent.createMany({ data: dataset.transferEvents });
-        await tx.inventoryLedgerEntry.createMany({
-          data: dataset.inventoryLedgerEntries,
-        });
+        await createManyChunked(dataset.inventoryLedgerEntries, (data) =>
+          tx.inventoryLedgerEntry.createMany({ data }),
+        );
         await tx.simulationRun.createMany({ data: dataset.simulationRuns });
         await tx.decisionExplanation.createMany({
           data: dataset.decisionExplanations,
@@ -491,8 +503,9 @@ export async function seedSyntheticDataset(
         await tx.stockPolicy.createMany({ data: newPolicies });
       if (newBatches.length)
         await tx.medicineBatch.createMany({ data: newBatches });
-      for (let offset = 0; offset < newConsumptionRecords.length; offset += 500)
-        await tx.consumptionRecord.createMany({ data: newConsumptionRecords.slice(offset, offset + 500) });
+      await createManyChunked(newConsumptionRecords, (data) =>
+        tx.consumptionRecord.createMany({ data }),
+      );
       if (newPurchaseOrders.length)
         await tx.purchaseOrder.createMany({ data: newPurchaseOrders });
       if (newPurchaseOrderLines.length)
@@ -511,8 +524,9 @@ export async function seedSyntheticDataset(
         });
       if (newTransferEvents.length)
         await tx.transferEvent.createMany({ data: newTransferEvents });
-      if (newLedgerEntries.length)
-        await tx.inventoryLedgerEntry.createMany({ data: newLedgerEntries });
+      await createManyChunked(newLedgerEntries, (data) =>
+        tx.inventoryLedgerEntry.createMany({ data }),
+      );
       if (newSimulationRuns.length)
         await tx.simulationRun.createMany({ data: newSimulationRuns });
       if (dataset.decisionExplanations.length)
@@ -547,7 +561,7 @@ export async function seedSyntheticDataset(
         },
       };
     },
-    { timeout: 60000 },
+    { timeout: 60000, maxWait: 10000 },
   );
 }
 

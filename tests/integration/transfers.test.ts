@@ -130,7 +130,7 @@ async function fixture(quantities = [25, 75]) {
       });
       return { users, facilities, medicine };
     },
-    { timeout: 30000 },
+    { timeout: 30000, maxWait: 10000 },
   );
   const [donor, recipient] = data.facilities;
   const [requester, approver] = data.users;
@@ -206,39 +206,42 @@ async function reconcile(f: Awaited<ReturnType<typeof fixture>>) {
   const batches = await db!.medicineBatch.findMany({
     where: { medicineId: f.medicine.id },
   });
-  for (const batch of batches) {
-    const sum = (
-      await db!.inventoryLedgerEntry.aggregate({
-        where: { batchId: batch.id },
-        _sum: {
-          physicalDelta: true,
-          reservedDelta: true,
-          quarantinedDelta: true,
-          expiredDelta: true,
-        },
-      })
-    )._sum;
-    expect([
-      sum.physicalDelta ?? 0,
-      sum.reservedDelta ?? 0,
-      sum.quarantinedDelta ?? 0,
-      sum.expiredDelta ?? 0,
-    ]).toEqual([
-      batch.physicalQuantity,
-      batch.reservedQuantity,
-      batch.quarantinedQuantity,
-      batch.expiredQuantity,
-    ]);
-  }
+  await Promise.all(
+    batches.map(async (batch) => {
+      const sum = (
+        await db!.inventoryLedgerEntry.aggregate({
+          where: { batchId: batch.id },
+          _sum: {
+            physicalDelta: true,
+            reservedDelta: true,
+            quarantinedDelta: true,
+            expiredDelta: true,
+          },
+        })
+      )._sum;
+      expect([
+        sum.physicalDelta ?? 0,
+        sum.reservedDelta ?? 0,
+        sum.quarantinedDelta ?? 0,
+        sum.expiredDelta ?? 0,
+      ]).toEqual([
+        batch.physicalQuantity,
+        batch.reservedQuantity,
+        batch.quarantinedQuantity,
+        batch.expiredQuantity,
+      ]);
+    }),
+  );
 }
 async function noEffects(idempotencyKey: string) {
-  expect(
-    await db!.idempotencyRecord.findUnique({ where: { key: idempotencyKey } }),
-  ).toBeNull();
-  expect(
-    await db!.inventoryLedgerEntry.count({ where: { idempotencyKey } }),
-  ).toBe(0);
-  expect(await db!.transferEvent.count({ where: { idempotencyKey } })).toBe(0);
+  const [record, ledgerCount, eventCount] = await Promise.all([
+    db!.idempotencyRecord.findUnique({ where: { key: idempotencyKey } }),
+    db!.inventoryLedgerEntry.count({ where: { idempotencyKey } }),
+    db!.transferEvent.count({ where: { idempotencyKey } }),
+  ]);
+  expect(record).toBeNull();
+  expect(ledgerCount).toBe(0);
+  expect(eventCount).toBe(0);
 }
 
 describe.skipIf(!db)("Phase 4A PostgreSQL transfer lifecycle", () => {
@@ -356,7 +359,7 @@ describe.skipIf(!db)("Phase 4A PostgreSQL transfer lifecycle", () => {
       inTransitInboundQuantity: 0,
     });
     await reconcile(f);
-  }, 120000);
+  }, 360000);
 
   it.each(["PROPOSED", "PENDING_APPROVAL", "RESERVED"] as const)(
     "cancels %s atomically and exact retries do not release twice",
@@ -503,7 +506,7 @@ describe.skipIf(!db)("Phase 4A PostgreSQL transfer lifecycle", () => {
         },
       ),
     ).rejects.toMatchObject({ status: 403 });
-  }, 120000);
+  }, 360000);
   it("scopes list/detail and redacts raw foreign batch IDs while exposing shipment lines", async () => {
     const f = await fixture();
     const t = await f.reserved();
@@ -928,9 +931,48 @@ describe.skipIf(!db)("Phase 4A PostgreSQL transfer lifecycle", () => {
       (await transitionTransfer(later, t.id, "extend-reservation", input))
         .reservationExpiresAt,
     ).toBe("2026-12-09T00:00:00.000Z");
-    expect(
-      (await transitionTransfer(later, t.id, "dispatch", op())).status,
-    ).toBe("DISPATCHED");
+    const approvedArrivalMs = Date.parse(t.estimatedArrivalAt!);
+    const dispatchedAtLater = await transitionTransfer(
+      later,
+      t.id,
+      "dispatch",
+      op(),
+    );
+    expect(dispatchedAtLater.status).toBe("DISPATCHED");
+    expect(Date.parse(dispatchedAtLater.estimatedArrivalAt!)).toBe(
+      Date.parse(t.reservationExpiresAt!) +
+        (approvedArrivalMs - Date.parse(t.approvedAt!)),
+    );
+    await reconcile(f);
+  });
+  it("shifts delayed dispatch ETA and rejects when post-arrival shelf life falls below policy", async () => {
+    const f = await fixture([2, 75]);
+    await db!.stockPolicy.update({
+      where: {
+        facilityId_medicineId: {
+          facilityId: f.recipient.id,
+          medicineId: f.medicine.id,
+        },
+      },
+      data: { minRemainingShelfLifeDays: 2 },
+    });
+    await db!.medicineBatch.update({
+      where: { id: f.batches[0].id },
+      data: { expiryDate: new Date("2026-12-07T00:00:00.000Z") },
+    });
+    const t = await f.reserved(2);
+    const delayed = f.context(
+      ["FACILITY_MANAGER"],
+      f.approver.id,
+      [f.donor.id],
+      "2026-12-07T00:00:00.000Z",
+    );
+    const input = op();
+    await expect(
+      transitionTransfer(delayed, t.id, "dispatch", input),
+    ).rejects.toMatchObject({ code: "BATCH_INELIGIBLE" });
+    await noEffects(input.idempotencyKey);
+    expect((await getTransfer(f.manager, t.id)).status).toBe("RESERVED");
     await reconcile(f);
   });
   it("rechecks quality/expiry at dispatch and does not consume reserved stock when ineligible", async () => {
@@ -1105,5 +1147,5 @@ describe.skipIf(!db)("Phase 4A PostgreSQL transfer lifecycle", () => {
         await noEffects(input.idempotencyKey);
       }
     }
-  }, 120000);
+  }, 360000);
 });

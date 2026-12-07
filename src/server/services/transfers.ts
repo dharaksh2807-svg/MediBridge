@@ -71,7 +71,10 @@ const json = (value: unknown) =>
 const inScope = (ctx: ServiceContext, facilityId: string) =>
   ctx.actor.roles.includes("PLATFORM_ADMIN") ||
   ctx.actor.facilityIds.includes(facilityId);
-function requireRead(ctx: ServiceContext, t: Transfer) {
+function requireRead(
+  ctx: ServiceContext,
+  t: Pick<Transfer, "donorFacilityId" | "recipientFacilityId">,
+) {
   if (!inScope(ctx, t.donorFacilityId) && !inScope(ctx, t.recipientFacilityId))
     fail(403, "FORBIDDEN", "Transfer access denied.");
 }
@@ -277,7 +280,11 @@ async function evaluate(
     ctx,
     { medicineId: t.medicineId },
     {},
-    { tx, networkSummary: true },
+    {
+      tx,
+      networkSummary: true,
+      facilityIds: [t.donorFacilityId, t.recipientFacilityId],
+    },
   );
   const donor = snapshot.calculations.find(
     (c) => c.facility.id === t.donorFacilityId,
@@ -310,8 +317,18 @@ async function evaluate(
     );
   const [profiles, facilities, cached, batches] = await Promise.all([
     tx.transportPricingProfile.findMany(),
-    tx.facility.findMany({ where: { status: "ACTIVE" } }),
-    tx.routeCache.findMany(),
+    tx.facility.findMany({
+      where: {
+        id: { in: [t.donorFacilityId, t.recipientFacilityId] },
+        status: "ACTIVE",
+      },
+    }),
+    tx.routeCache.findMany({
+      where: {
+        originFacilityId: t.donorFacilityId,
+        destinationFacilityId: t.recipientFacilityId,
+      },
+    }),
     tx.medicineBatch.findMany({
       where: { facilityId: t.donorFacilityId, medicineId: t.medicineId },
     }),
@@ -870,7 +887,13 @@ export async function transitionTransfer(
               ? transferReasonSchema
               : transferActionSchema;
   const input = schema.parse(body);
-  await load(ctx.db, ctx, id);
+  const existing = exists(
+    await ctx.db.transfer.findUnique({
+      where: { id },
+      select: { id: true, donorFacilityId: true, recipientFacilityId: true },
+    }),
+  );
+  requireRead(ctx, existing);
   return mutation(
     ctx,
     `TRANSFER_${action.toUpperCase()}`,

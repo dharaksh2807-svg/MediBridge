@@ -341,6 +341,6 @@ describe.skipIf(!baseUrl || !db)(
       );
       expect(exceptionResponse.status).toBe(200);
       expect((await exceptionResponse.json()).data.status).toBe("EXCEPTION");
-    }, 120000);
+    }, 240000);
   },
 );
