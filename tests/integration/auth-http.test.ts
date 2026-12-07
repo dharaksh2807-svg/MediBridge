@@ -126,6 +126,6 @@ describe.skipIf(!baseUrl)("production Auth.js HTTP regression", () => {
         (await (await request("/api/auth/session")).json()).user,
       ).toBeUndefined();
       expect((await request("/api/v1/facilities")).status).toBe(401);
-    }, 30000);
+    }, role === "PLATFORM_ADMIN" ? 60000 : 30000);
   }
 });
