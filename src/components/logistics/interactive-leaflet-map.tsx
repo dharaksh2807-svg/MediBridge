@@ -154,6 +154,7 @@ export function buildFacilityMarkerHtml(params: {
 
 export function getRoutePolylineVisualStyle(params: {
   source: RouteGeometryCorridor["source"];
+  originalSource?: RouteGeometryCorridor["source"] | null;
   feasible: boolean;
   feasibility: "ON_TIME" | "LATE" | "UNKNOWN";
   isSelected: boolean;
@@ -164,7 +165,7 @@ export function getRoutePolylineVisualStyle(params: {
   dashArray?: string;
   isRenderableRoad: boolean;
 } {
-  const { source, feasible, feasibility, isSelected } = params;
+  const { source, originalSource, feasible, feasibility, isSelected } = params;
 
   if (source === "UNAVAILABLE") {
     return {
@@ -188,7 +189,9 @@ export function getRoutePolylineVisualStyle(params: {
   }
 
   const isProvider =
-    source === "OSRM" || source === "OTHER_PROVIDER" || source === "CACHE";
+    source === "OSRM" ||
+    source === "OTHER_PROVIDER" ||
+    (source === "CACHE" && originalSource !== "SIMULATED");
 
   if (isProvider) {
     return {
@@ -342,6 +345,7 @@ export function syncLeafletMapLayers(params: LeafletSceneSyncParams): void {
 
       const style = getRoutePolylineVisualStyle({
         source: cand.candidate.route.source,
+        originalSource: cand.candidate.route.originalSource ?? null,
         feasible: cand.candidate.feasible,
         feasibility: cand.candidate.transport.feasibility,
         isSelected,
@@ -355,7 +359,9 @@ export function syncLeafletMapLayers(params: LeafletSceneSyncParams): void {
       // Straight-line Haversine reference chord (strictly labelled geometric reference)
       if (
         isSelected &&
-        (layers.straightLineReference || !style.isRenderableRoad) &&
+        (layers.straightLineReference ||
+          !style.isRenderableRoad ||
+          cand.waypoints.length < 2) &&
         typeof donorLat === "number" &&
         typeof donorLng === "number" &&
         typeof recipLat === "number" &&

@@ -209,7 +209,7 @@ export function TransferRecommendationDialog({
   const isProviderRoute =
     cand.route.source === "OSRM" ||
     cand.route.source === "OTHER_PROVIDER" ||
-    cand.route.source === "CACHE";
+    (cand.route.source === "CACHE" && cand.route.originalSource !== "SIMULATED");
 
   const redistributionHref = withShellParams(
     `/redistribution?recipientFacilityId=${encodeURIComponent(shortage.recommendation.recipientFacilityId)}&medicineId=${encodeURIComponent(shortage.medicine.id)}&donorFacilityId=${encodeURIComponent(cand.donorFacility.id)}`,
@@ -268,7 +268,9 @@ export function TransferRecommendationDialog({
                 Human Approval & Server Validation Required
               </div>
               <p className="mt-0.5 leading-relaxed">
-                This recommendation is advisory decision support derived from deterministic fixtures. Authoritative stock reservation, separation-of-duties approval, and ledger mutations execute strictly server-side after human submission.
+                {shortage.dataSource === "api"
+                  ? "This recommendation is advisory decision support derived from persisted database snapshots and server safety rules. Authoritative stock reservation, separation-of-duties approval, and ledger mutations execute strictly server-side after human submission."
+                  : "This recommendation is advisory decision support derived from deterministic fixtures. Authoritative stock reservation, separation-of-duties approval, and ledger mutations execute strictly server-side after human submission."}
               </p>
             </div>
           </div>
@@ -1136,10 +1138,16 @@ export function MapEntityInspectorDrawer({
                     <select
                       id="logistics-transport-profile"
                       value={effectiveSelectedDonor.transportProfileKey}
+                      disabled={selectedShortage?.dataSource === "api"}
+                      title={
+                        selectedShortage?.dataSource === "api"
+                          ? "Server selects the matching pricing profile from configured transport rules."
+                          : undefined
+                      }
                       onChange={(e) =>
                         onChangeTransportProfile(e.target.value)
                       }
-                      className="w-full rounded-md border border-[#CBD5E1] bg-white px-2.5 py-1.5 text-xs text-[#0F172A] focus:border-[#2563EB] focus:outline-none"
+                      className="w-full rounded-md border border-[#CBD5E1] bg-white px-2.5 py-1.5 text-xs text-[#0F172A] focus:border-[#2563EB] focus:outline-none disabled:cursor-not-allowed disabled:bg-[#F1F5F9] disabled:text-[#64748B]"
                     >
                       {transportProfiles.map((p) => (
                         <option key={p.key} value={p.key}>

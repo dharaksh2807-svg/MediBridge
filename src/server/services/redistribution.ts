@@ -70,6 +70,14 @@ function displayDetails(result: DonorEvaluationResult, donor: IntelligenceCalcul
   const adu = donor.forecast.forecastDemand.exactForecastDailyDemand;
   const recipientAdu = recipient.forecast.forecastDemand.exactForecastDailyDemand;
   const remaining = result.batchAllocations.length ? Math.min(...result.batchAllocations.map(b => b.remainingShelfLifeAtArrivalDays)) : null;
+  const expiryByBatchId = new Map(donor.expiry.fefoOrderedEligibleBatches.map(b => [b.batchId, b]));
+  const expiryRescueUnits = result.batchAllocations.reduce((sum, alloc) => {
+    const exp = expiryByBatchId.get(alloc.batchId);
+    if (exp && (exp.daysUntilExpiry <= 60 || exp.potentiallyUnusedQuantity > 0)) {
+      return sum + alloc.allocatedQuantity;
+    }
+    return sum;
+  }, 0);
   return {
     donorFacilityId: donor.facility.id,
     donorUsableQuantity: inventory?.totalUsableAvailable ?? 0,
@@ -98,6 +106,7 @@ function displayDetails(result: DonorEvaluationResult, donor: IntelligenceCalcul
     routeNotes: `${result.route.source}. ETA estimated. Costs simulated or incomplete.`,
     rejectionExplanations: result.rejections.map(r => r.message),
     rankFactorLabels: result.rankingFactors.map(f => ({ key: f.factor, label: f.factor, valueDisplay: f.rawValue === null ? "Unavailable" : `${f.rawValue} ${f.unit}`, weightDisplay: String(f.effectiveWeight) })),
+    expiryRescueUnits,
   };
 }
 
@@ -149,7 +158,8 @@ export async function loadRedistribution(ctx: ServiceContext, rawQuery: unknown 
         fail(422, "QUANTITY_EXCEEDS_NEED", "Requested quantity exceeds calculated recipient need.");
       if (!selection && result.feasibilityStatus === "NO_NEED" && !calculation.forecast.forecast.projectedStockoutAt) continue;
       const id = persisted.find(r => r.facilityId === calculation.facility.id && r.medicineId === calculation.medicine.id)?.id ?? recommendationIdentity(calculation.facility.id, calculation.medicine.id);
-      const evaluations = [...result.eligibleDonors, ...result.rejectedDonors];
+      const allEvaluations = [...result.eligibleDonors, ...result.rejectedDonors];
+      const evaluations = selection?.maxCandidates ? allEvaluations.slice(0, selection.maxCandidates) : allEvaluations;
       const candidates = evaluations.map(d => candidateDTO(d, donorCalculations.find(c => c.facility.id === d.donorFacilityId)!, inScope(d.donorFacilityId)));
       const recommendation: RecommendationDTO = {
         id, recipientFacilityId: calculation.facility.id, medicineId: calculation.medicine.id,
@@ -197,23 +207,37 @@ export async function loadRedistribution(ctx: ServiceContext, rawQuery: unknown 
 }
 
 export async function redistributionDetail(ctx: ServiceContext, id: string) {
-  // Resolve legacy persisted IDs before loading any recipient operational data.
-  const persisted = await ctx.db.recommendation.findUnique({ where: { id }, select: { facilityId: true } });
-  if (persisted) requireScope(ctx.actor, persisted.facilityId);
-  const list = await loadRedistribution(ctx);
-  const record = list.recommendations.find(r => r.recommendation.id === id);
-  if (!record) {
+  // Resolve persisted recommendation or (facility, medicine) policy pair before loading operational data.
+  let facilityId: string | undefined;
+  let medicineId: string | undefined;
+  const persisted = await ctx.db.recommendation.findUnique({ where: { id }, select: { facilityId: true, medicineId: true } });
+  if (persisted) {
+    facilityId = persisted.facilityId;
+    medicineId = persisted.medicineId;
+  } else {
     const policies = await ctx.db.stockPolicy.findMany({ select: { facilityId: true, medicineId: true } });
     const pair = policies.find(p => recommendationIdentity(p.facilityId, p.medicineId) === id);
-    if (pair) requireScope(ctx.actor, pair.facilityId);
+    if (pair) {
+      facilityId = pair.facilityId;
+      medicineId = pair.medicineId;
+    }
   }
-  return exists(record ?? null);
+  if (!facilityId || !medicineId) {
+    return exists<RedistributionRecommendationRecord>(null);
+  }
+  requireScope(ctx.actor, facilityId);
+  const list = await loadRedistribution(ctx, { facilityId, medicineId });
+  const record = list.recommendations.find(r => r.recommendation.id === id) ?? list.recommendations[0] ?? null;
+  return exists(record);
 }
 
 export async function generateRedistribution(ctx: ServiceContext, body: unknown) {
   const request = recommendationRequestSchema.parse(body);
   requireTransferPermission(ctx.actor, "propose", { donorFacilityId: request.recipientFacilityId, recipientFacilityId: request.recipientFacilityId, requestedById: ctx.actor.id, status: "PROPOSED" });
   const list = await loadRedistribution(ctx, {}, request);
+  if (list.recommendations.length === 0 && list.unavailable?.length) {
+    fail(422, "INTELLIGENCE_UNAVAILABLE", "Insufficient active policy, inventory or forecast snapshot for recommendation generation.");
+  }
   return exists(list.recommendations[0] ?? null);
 }
 

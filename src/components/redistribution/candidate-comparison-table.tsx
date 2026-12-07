@@ -384,7 +384,9 @@ export function CandidateComparisonTable({
                                 ))
                               ) : (
                                 <span className="text-[11px] text-[#64748B]">
-                                  No eligible FEFO allocation
+                                  {candidate.feasible && candidate.transferableQuantity > 0
+                                    ? "Cross-facility batch IDs redacted"
+                                    : "No eligible FEFO allocation"}
                                 </span>
                               )}
 

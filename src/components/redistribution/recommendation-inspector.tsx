@@ -154,8 +154,14 @@ export function RecommendationInspector({
   const [refreshing, setRefreshing] = React.useState(false);
   const [refreshNotice, setRefreshNotice] = React.useState<string | null>(null);
   const [explanationLoading, setExplanationLoading] = React.useState(false);
-  const [explanation, setExplanation] =
-    React.useState<RecommendationExplanationView>(record.explanation);
+  const [explanationOverride, setExplanationOverride] = React.useState<{
+    base: RecommendationExplanationView;
+    value: RecommendationExplanationView;
+  } | null>(null);
+  const explanation =
+    explanationOverride && explanationOverride.base === record.explanation
+      ? explanationOverride.value
+      : record.explanation;
 
   const [submitting, setSubmitting] = React.useState(false);
   const [actionError, setActionError] = React.useState<{
@@ -193,11 +199,13 @@ export function RecommendationInspector({
     setActionError(null);
   }
 
-  const canSubmit = record.operationsAvailable !== false && canActorSubmitRecommendation(
+  const hasActorScopeAuthority = canActorSubmitRecommendation(
     scope,
     recommendation.recipientFacilityId,
     selectedCandidate?.donorFacility.id,
   );
+
+  const canSubmit = record.operationsAvailable !== false && hasActorScopeAuthority;
 
   const canReject = record.operationsAvailable !== false && canActorRejectRecommendation(
     scope,
@@ -289,7 +297,7 @@ export function RecommendationInspector({
         recommendationId: recommendation.id,
         currentRecord: record,
       });
-      setExplanation(next);
+      setExplanationOverride({ base: record.explanation, value: next });
       onRecordUpdated({ ...record, explanation: next });
     } catch (error) {
       if (error instanceof RedistributionApiError) {
@@ -1031,7 +1039,7 @@ export function RecommendationInspector({
         </CardHeader>
 
         <CardContent className="space-y-4 p-5">
-          {!canSubmit ? (
+          {!hasActorScopeAuthority ? (
             <ErrorBanner
               tone="caution"
               title="Read-only scope for transfer submission or rejection"

@@ -3,6 +3,7 @@ import {
   DistanceRouteService, OsrmRoutingProvider, SimulatedRouteFixtureProvider,
   createDefaultSimulatedRouteFixtures, toRouteDTO,
   type SimulatedRouteCorridorFixture, InMemoryRouteCache, buildRouteCacheKey,
+  validateFacilityCoordinates,
 } from "@/domain/logistics/distance";
 import type { FacilityDTO } from "@/contracts/dto";
 import type { RouteCache, TransportPricingProfile } from "@/generated/prisma/client";
@@ -38,19 +39,45 @@ export async function resolveLogisticsRoute(
     const destinationFacilityId = byCode.get(fixture.destinationFacilityId);
     return originFacilityId && destinationFacilityId ? [{ ...fixture, originFacilityId, destinationFacilityId }] : [];
   });
+  const byId = new Map(facilities.map(f => [f.id, f]));
   const cache = new InMemoryRouteCache();
   for (const entry of cached) {
     if (!["OSRM", "OTHER_PROVIDER", "SIMULATED"].includes(entry.provider)) continue;
-    const key = buildRouteCacheKey({ originFacilityId: entry.originFacilityId, destinationFacilityId: entry.destinationFacilityId, transportProfile: "driving", includeAlternatives: true, maxAlternatives: 2 });
-    cache.set(key, {
-      cacheKey: key, originFacilityId: entry.originFacilityId, destinationFacilityId: entry.destinationFacilityId,
-      transportProfile: "driving", originalSource: entry.provider as "OSRM" | "OTHER_PROVIDER" | "SIMULATED",
-      originalProviderName: entry.provider, originalRetrievedAt: entry.retrievedAt.toISOString(),
-      cachedAt: entry.retrievedAt.toISOString(), expiresAt: entry.expiresAt.toISOString(),
-      // Seed geometry is only a chord. It cannot be displayed as a road polyline.
-      routes: [{ routeId: entry.id, roadDistanceMeters: entry.distanceMeters, travelDurationSeconds: entry.durationSeconds }],
-      simulatedLabel: entry.provider === "SIMULATED" ? "Persisted synthetic route fixture. Geometry unavailable." : undefined,
-    });
+    const cachedOrigin = byId.get(entry.originFacilityId);
+    const cachedDest = byId.get(entry.destinationFacilityId);
+    if (!cachedOrigin || !cachedDest) continue;
+    const originCoord = validateFacilityCoordinates({
+      facilityId: cachedOrigin.id,
+      latitude: cachedOrigin.latitude,
+      longitude: cachedOrigin.longitude,
+    }).coordinate;
+    const destCoord = validateFacilityCoordinates({
+      facilityId: cachedDest.id,
+      latitude: cachedDest.latitude,
+      longitude: cachedDest.longitude,
+    }).coordinate;
+    if (!originCoord || !destCoord) continue;
+    for (const includeGeometry of [true, false]) {
+      const key = buildRouteCacheKey({
+        originFacilityId: entry.originFacilityId,
+        destinationFacilityId: entry.destinationFacilityId,
+        origin: originCoord,
+        destination: destCoord,
+        transportProfile: "driving",
+        includeAlternatives: true,
+        maxAlternatives: 2,
+        includeGeometry,
+      });
+      cache.set(key, {
+        cacheKey: key, originFacilityId: entry.originFacilityId, destinationFacilityId: entry.destinationFacilityId,
+        transportProfile: "driving", originalSource: entry.provider as "OSRM" | "OTHER_PROVIDER" | "SIMULATED",
+        originalProviderName: entry.provider, originalRetrievedAt: entry.retrievedAt.toISOString(),
+        cachedAt: entry.retrievedAt.toISOString(), expiresAt: entry.expiresAt.toISOString(),
+        // Seed geometry is only a chord. It cannot be displayed as a road polyline.
+        routes: [{ routeId: entry.id, roadDistanceMeters: entry.distanceMeters, travelDurationSeconds: entry.durationSeconds }],
+        simulatedLabel: entry.provider === "SIMULATED" ? "Persisted synthetic route fixture. Geometry unavailable." : undefined,
+      });
+    }
   }
   const service = new DistanceRouteService({
     cache,

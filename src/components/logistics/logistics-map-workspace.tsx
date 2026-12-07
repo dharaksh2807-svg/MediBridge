@@ -135,8 +135,9 @@ export function LogisticsMapWorkspace({
       asOf: actorScope.scenarioAsOf, currency: "INR", facilities: [], shortages: [], corridors: [], activeTransfers: [], transportProfiles: [], routingHealth: "UNAVAILABLE", dataSource: "api", endpointStatusNote: "Loading database-backed logistics.",
     },
   );
-
+  const [loading, setLoading] = React.useState<boolean>(() => !previewFixtures);
   const [apiError, setApiError] = React.useState<LogisticsApiError | null>(null);
+  const [probeError, setProbeError] = React.useState<string | null>(null);
   const [tileFallbackActive, setTileFallbackActive] = React.useState(false);
 
   const [viewMode, setViewMode] = React.useState<LogisticsViewMode>(initialViewMode);
@@ -145,7 +146,7 @@ export function LogisticsMapWorkspace({
     React.useState<AdapterPreviewMode>("SIMULATED_FALLBACK");
 
   const [layerPanelOpen, setLayerPanelOpen] = React.useState(true);
-  const [legendOpen, setLegendOpen] = React.useState(true);
+  const [legendOpen, setLegendOpen] = React.useState(false);
 
   const [layers, setLayers] = React.useState<MapLayerVisibility>({
     facilities: true,
@@ -237,20 +238,97 @@ export function LogisticsMapWorkspace({
   const [adHocCorridor, setAdHocCorridor] =
     React.useState<RouteGeometryCorridor | null>(null);
 
-  // Attempt background sync with live 3A-3D/4 APIs when mounted; preserves mock fallback on 404/501
+  const pickInitialShortage = React.useCallback(
+    (source: LogisticsNetworkPayload) => {
+      if (initialRecipientFacilityId && initialMedicineId) {
+        const exact = source.shortages.find(
+          (s) =>
+            s.recommendation.recipientFacilityId === initialRecipientFacilityId &&
+            s.medicine.id === initialMedicineId,
+        );
+        if (exact) return exact;
+      }
+      if (initialRecipientFacilityId) {
+        const byRecipient = source.shortages.find(
+          (s) => s.recommendation.recipientFacilityId === initialRecipientFacilityId,
+        );
+        if (byRecipient) return byRecipient;
+      }
+      if (initialQueryFacilityId) {
+        const byQuery = source.shortages.find(
+          (s) => s.recommendation.recipientFacilityId === initialQueryFacilityId,
+        );
+        if (byQuery) return byQuery;
+      }
+      return source.shortages[0] ?? null;
+    },
+    [initialRecipientFacilityId, initialMedicineId, initialQueryFacilityId],
+  );
+
+  const syncSelectionForPayload = React.useCallback(
+    (next: LogisticsNetworkPayload) => {
+      const targetShortage = pickInitialShortage(next);
+      setSelectedShortageId((prev) =>
+        prev && next.shortages.some((s) => s.recommendation.id === prev)
+          ? prev
+          : (targetShortage?.recommendation.id ?? null),
+      );
+      const targetDonor =
+        (initialDonorFacilityId &&
+          targetShortage?.candidates.find(
+            (c) => c.candidate.donorFacility.id === initialDonorFacilityId,
+          )) ||
+        targetShortage?.candidates.find((c) => c.candidate.feasible) ||
+        targetShortage?.candidates[0] ||
+        null;
+      setSelectedDonorFacilityId((prev) =>
+        prev &&
+        targetShortage?.candidates.some(
+          (c) => c.candidate.donorFacility.id === prev,
+        )
+          ? prev
+          : (targetDonor?.candidate.donorFacility.id ?? null),
+      );
+      if (targetDonor?.transportProfileKey) {
+        setSelectedTransportProfileKey(targetDonor.transportProfileKey);
+      }
+      setSelectedFacilityId((prev) =>
+        prev && next.facilities.some((f) => f.facility.id === prev)
+          ? prev
+          : (initialQueryFacilityId ??
+              initialRecipientFacilityId ??
+              targetShortage?.recommendation.recipientFacilityId ??
+              next.facilities[0]?.facility.id ??
+              null),
+      );
+    },
+    [
+      initialDonorFacilityId,
+      initialQueryFacilityId,
+      initialRecipientFacilityId,
+      pickInitialShortage,
+    ],
+  );
+
+  // Sync live DB-backed snapshot on mount and refresh without dropping URL deep-link targets.
   const refreshNetwork = React.useCallback(async () => {
     try {
+      setLoading(true);
       setApiError(null);
+      setProbeError(null);
       const next = await fetchLogisticsNetworkSnapshot({
         previewFixtures,
         scope: actorScope,
         liveFacilities: initialFacilities,
       });
       setPayload(next);
+      syncSelectionForPayload(next);
     } catch (err) {
       setApiError(err instanceof LogisticsApiError ? err : new LogisticsApiError(503, "NETWORK_UNAVAILABLE", "Logistics service is unavailable."));
+    } finally {
+      setLoading(false);
     }
-  }, [actorScope, initialFacilities, previewFixtures]);
+  }, [actorScope, initialFacilities, previewFixtures, syncSelectionForPayload]);
 
   React.useEffect(() => {
     let active = true;
@@ -262,17 +340,21 @@ export function LogisticsMapWorkspace({
       .then((next) => {
         if (!active) return;
         setApiError(null);
+        setProbeError(null);
         setPayload(next);
+        syncSelectionForPayload(next);
+        setLoading(false);
       })
       .catch((err) => {
         if (!active) return;
         setApiError(err instanceof LogisticsApiError ? err : new LogisticsApiError(503, "NETWORK_UNAVAILABLE", "Logistics service is unavailable."));
+        setLoading(false);
       });
 
     return () => {
       active = false;
     };
-  }, [actorScope, initialFacilities, previewFixtures]);
+  }, [actorScope, initialFacilities, previewFixtures, syncSelectionForPayload]);
 
   // Apply optional adapter-preview transform for provider/simulated/unavailable QA inspection
   const shortagesWithPreview = React.useMemo(
@@ -447,10 +529,15 @@ export function LogisticsMapWorkspace({
     if (!origin || !dest || origin.id === dest.id) return;
 
     try {
+      setProbeError(null);
       const result = await evaluateCorridorRoute({ origin, destination: dest, previewFixtures });
       setAdHocCorridor(result);
     } catch (error) {
-      setApiError(error instanceof LogisticsApiError ? error : new LogisticsApiError(503, "NETWORK_UNAVAILABLE", "Route service is unavailable."));
+      if (error instanceof LogisticsApiError && (error.status === 401 || error.status === 403)) {
+        setProbeError(error.message);
+      } else {
+        setProbeError(error instanceof Error ? error.message : "Route service is unavailable.");
+      }
       return;
     }
     setSelectedFacilityId(origin.id);
@@ -473,25 +560,33 @@ export function LogisticsMapWorkspace({
   }
 
   const effectiveRoutingBadge =
-    adapterPreview === "PROVIDER_UNAVAILABLE" ||
-    payload.routingHealth === "UNAVAILABLE"
+    loading
       ? {
-          tone: "critical" as const,
-          label: "Routing Provider Unavailable",
+          tone: "neutral" as const,
+          label: "Loading Network...",
         }
-      : adapterPreview === "MOCK_PROVIDER_COMPARISON" ||
-          payload.routingHealth === "OSRM_LIVE"
+      : adapterPreview === "PROVIDER_UNAVAILABLE" ||
+          payload.routingHealth === "UNAVAILABLE"
         ? {
-            tone: "healthy" as const,
-            label:
-              adapterPreview === "MOCK_PROVIDER_COMPARISON"
-                ? "Mock OSRM Contract Preview"
-                : "OSRM Provider Active",
+            tone: "critical" as const,
+            label: "Routing Provider Unavailable",
           }
-        : {
-            tone: "surplus" as const,
-            label: "Simulated Routing Fallback",
-          };
+        : adapterPreview === "MOCK_PROVIDER_COMPARISON" ||
+            payload.routingHealth === "OSRM_LIVE"
+          ? {
+              tone: "healthy" as const,
+              label:
+                adapterPreview === "MOCK_PROVIDER_COMPARISON"
+                  ? "Mock OSRM Contract Preview"
+                  : "OSRM Provider Active",
+            }
+          : {
+              tone: "surplus" as const,
+              label: "Simulated Routing Fallback",
+            };
+
+  const metroFacilityCount = payload.facilities.filter((f) => f.isMetroCluster).length;
+  const totalFacilityCount = payload.facilities.length;
 
   const hasFiltersActive =
     filters.severity !== "ALL" ||
@@ -515,7 +610,8 @@ export function LogisticsMapWorkspace({
               <ProvenanceBadge
                 provenance={
                   payload.dataSource === "api" &&
-                  adapterPreview === "MOCK_PROVIDER_COMPARISON"
+                  (adapterPreview === "MOCK_PROVIDER_COMPARISON" ||
+                    payload.routingHealth === "OSRM_LIVE")
                     ? "ESTIMATED"
                     : "SIMULATED"
                 }
@@ -609,12 +705,12 @@ export function LogisticsMapWorkspace({
                   prev === "metro" ? "full" : "metro",
                 )
               }
-              title="Toggle between Metro cluster zoom and full network including inter-district DEMO-I"
+              title="Toggle between Metro cluster zoom and full network scope"
             >
               <Compass className="size-3.5" aria-hidden="true" />
               {viewportScope === "metro"
-                ? "Metro Cluster (9)"
-                : "Full Network (10)"}
+                ? `Metro Cluster (${metroFacilityCount})`
+                : `Full Network (${totalFacilityCount})`}
             </Button>
 
             {/* Map / Accessible List View Toggle */}
@@ -657,6 +753,22 @@ export function LogisticsMapWorkspace({
 
         {/* Status / Provenance / Degraded Fallback Banners */}
         <div className="mt-2.5 space-y-2">
+          {loading ? (
+            <ErrorBanner
+              tone="caution"
+              title="Synchronizing Logistics Snapshot"
+              message={payload.endpointStatusNote ?? "Loading database-backed logistics."}
+            />
+          ) : null}
+
+          {probeError ? (
+            <ErrorBanner
+              tone="warning"
+              title="Corridor Route Probe Unavailable"
+              message={probeError}
+            />
+          ) : null}
+
           {payload.dataSource === "simulated_fallback" ? (
             <ErrorBanner
               tone="caution"
@@ -696,6 +808,7 @@ export function LogisticsMapWorkspace({
             selectedFacilityId={selectedFacility?.facility.id ?? null}
             selectedShortage={selectedShortage}
             selectedDonor={effectiveSelectedDonor}
+            isLoading={loading}
             onSelectFacility={(id) => {
               handleSelectFacility(id);
               setViewMode("map");
@@ -715,7 +828,7 @@ export function LogisticsMapWorkspace({
           {/* Map Canvas Column */}
           <div className="relative flex-1 p-3 sm:p-4">
             {/* Top-Left Collapsible Layer & Filter Panel */}
-            <div className="pointer-events-auto absolute top-6 left-6 z-[450] w-[280px] max-w-[calc(100%-3rem)] rounded-lg border border-[#E2E8F0] bg-white/95 shadow-sm backdrop-blur-sm">
+            <div className="pointer-events-auto absolute top-4 left-4 z-[450] flex max-h-[68%] w-[260px] max-w-[calc(100%-2rem)] flex-col overflow-y-auto rounded-lg border border-[#E2E8F0] bg-white/95 shadow-sm backdrop-blur-sm sm:top-6 sm:left-6 sm:w-[280px]">
               <div className="flex items-center justify-between border-b border-[#E2E8F0] px-3 py-2">
                 <button
                   type="button"
@@ -937,7 +1050,7 @@ export function LogisticsMapWorkspace({
             </div>
 
             {/* Bottom-Left Floating Map Legend */}
-            <div className="pointer-events-auto absolute bottom-6 left-6 z-[450] max-w-[320px] rounded-lg border border-[#E2E8F0] bg-white/95 shadow-sm backdrop-blur-sm">
+            <div className="pointer-events-auto absolute bottom-4 left-4 z-[450] max-w-[calc(100%-2rem)] rounded-lg border border-[#E2E8F0] bg-white/95 shadow-sm backdrop-blur-sm sm:bottom-6 sm:left-6 sm:max-w-[320px]">
               <button
                 type="button"
                 onClick={() => setLegendOpen((o) => !o)}
@@ -996,7 +1109,7 @@ export function LogisticsMapWorkspace({
             </div>
 
             {/* Empty Filter Notice */}
-            {filteredFacilities.length === 0 ? (
+            {!loading && filteredFacilities.length === 0 ? (
               <div
                 role="status"
                 aria-live="polite"

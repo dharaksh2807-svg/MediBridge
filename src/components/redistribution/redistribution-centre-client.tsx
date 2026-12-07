@@ -317,13 +317,21 @@ export function RedistributionCentreClient({
       provenance={payload.dataSource === "api" ? "ESTIMATED" : "SIMULATED"}
       badge={
         <StatusBadge
-          tone={payload.routingHealth === "OSRM_LIVE" ? "healthy" : "surplus"}
+          tone={
+            payload.routingHealth === "OSRM_LIVE"
+              ? "healthy"
+              : payload.routingHealth === "UNAVAILABLE"
+                ? "critical"
+                : "surplus"
+          }
           label={
             payload.routingHealth === "OSRM_LIVE"
               ? "OSRM Routing"
-              : "Simulated Routes"
+              : payload.routingHealth === "UNAVAILABLE"
+                ? "Routing Unavailable"
+                : "Simulated Routes"
           }
-          dashed={payload.routingHealth !== "OSRM_LIVE"}
+          dashed={payload.routingHealth === "SIMULATED_FALLBACK"}
           compact
         />
       }
@@ -574,6 +582,14 @@ export function RedistributionCentreClient({
           requestId={loadError.requestId}
           onRetry={reloadRecommendations}
         />
+      ) : loading && payload.recommendations.length === 0 ? (
+        <Card>
+          <CardContent className="space-y-3 p-6">
+            <Skeleton className="h-24 w-full" />
+            <Skeleton className="h-24 w-full" />
+            <Skeleton className="h-24 w-full" />
+          </CardContent>
+        </Card>
       ) : filteredRecords.length === 0 ? (
         anyFilterActive ? (
           <EmptyState

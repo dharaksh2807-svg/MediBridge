@@ -83,6 +83,7 @@ export function RedistributionDetailClient({
     let cancelled = false;
 
     fetchRedistributionRecommendationDetail({
+      previewFixtures,
       id: recommendationId,
       scope: actorScope,
     })
@@ -134,7 +135,7 @@ export function RedistributionDetailClient({
     return () => {
       cancelled = true;
     };
-  }, [actorScope, initialPayload, recommendationId, requestKey]);
+  }, [actorScope, initialPayload, previewFixtures, recommendationId, requestKey]);
 
   const reloadDetail = React.useCallback(() => {
     setDetailState((prev) => ({ ...prev, error: null }));

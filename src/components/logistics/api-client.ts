@@ -324,7 +324,7 @@ export async function fetchLogisticsNetworkSnapshot(params: {
         (c) =>
           c.route.source === "OSRM" ||
           c.route.source === "OTHER_PROVIDER" ||
-          c.route.source === "CACHE",
+          (c.route.source === "CACHE" && c.route.originalSource !== "SIMULATED"),
       ),
     );
 

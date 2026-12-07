@@ -506,14 +506,27 @@ export async function fetchRedistributionRecommendationDetail(params: {
   if (!params.previewFixtures && !recommendationRecordSchema.safeParse(json.data).success) throw new RedistributionApiError(502, "INVALID_RESPONSE", "Invalid recommendation API response.");
   const record = params.previewFixtures ? normalizeApiRecommendation(json.data) : json.data as RedistributionRecommendationRecord;
 
+  const hasProviderRoute = record.recommendation.candidates.some(
+    (c) =>
+      c.route.source === "OSRM" ||
+      c.route.source === "OTHER_PROVIDER" ||
+      (c.route.source === "CACHE" && c.route.originalSource !== "SIMULATED"),
+  );
+  const hasSimulatedRoute = record.recommendation.candidates.some(
+    (c) => c.route.source === "SIMULATED" || c.route.originalSource === "SIMULATED",
+  );
+
   return {
-    asOf: params.scope.scenarioAsOf || REDISTRIBUTION_SCENARIO_AS_OF,
+    asOf:
+      record.recommendation.createdAt ||
+      params.scope.scenarioAsOf ||
+      REDISTRIBUTION_SCENARIO_AS_OF,
     currency: record.recommendation.candidates[0]?.cost.currency ?? "INR",
-    routingHealth: record.recommendation.candidates.some(
-      (c) => c.route.source === "OSRM",
-    )
+    routingHealth: hasProviderRoute
       ? "OSRM_LIVE"
-      : "SIMULATED_FALLBACK",
+      : hasSimulatedRoute
+        ? "SIMULATED_FALLBACK"
+        : "UNAVAILABLE",
     record,
     dataSource: "api",
   };
@@ -579,7 +592,7 @@ export async function requestRecommendationExplanation(params: {
       body: JSON.stringify({ recommendationId: params.recommendationId }),
     });
 
-    if (await isUnmountedEndpointResponse(response)) {
+    if (params.previewFixtures && await isUnmountedEndpointResponse(response)) {
       return {
         ...params.currentRecord.explanation,
         provider: "DETERMINISTIC_TEMPLATE",
@@ -601,12 +614,20 @@ export async function requestRecommendationExplanation(params: {
 
     const json = (await response.json()) as { data?: unknown };
     const dataObj = asRecord(json.data);
+    if (typeof dataObj.text !== "string" || dataObj.text.trim().length === 0) {
+      return {
+        ...params.currentRecord.explanation,
+        provider: "UNAVAILABLE",
+        errorMessage:
+          "Explanation payload omitted narrative text; displaying deterministic template rationale.",
+      };
+    }
     return {
       provider:
         dataObj.provider === "AI_GROUNDED"
           ? "AI_GROUNDED"
           : "DETERMINISTIC_TEMPLATE",
-      text: asString(dataObj.text, params.currentRecord.explanation.text),
+      text: dataObj.text,
       facts:
         Object.keys(asRecord(dataObj.facts)).length > 0
           ? (asRecord(dataObj.facts) as Record<
@@ -615,7 +636,7 @@ export async function requestRecommendationExplanation(params: {
             >)
           : params.currentRecord.explanation.facts,
       generatedAt: asString(
-        dataObj.createdAt,
+        dataObj.generatedAt ?? dataObj.createdAt,
         params.currentRecord.explanation.generatedAt,
       ),
     };
@@ -1057,17 +1078,37 @@ export function formatUtcTimestamp(iso: string | null | undefined): string {
 export function explainRejectionCode(code: string): string {
   switch (code) {
     case "DEADLINE_MISSED":
+    case "DELIVERY_DEADLINE_MISSED":
       return "Estimated arrival breaches the recipient's hard delivery deadline.";
     case "INSUFFICIENT_SHELF_LIFE":
+    case "INSUFFICIENT_POST_DELIVERY_SHELF_LIFE":
       return "Batch remaining shelf life at expected arrival falls below the recipient's minimum policy threshold.";
     case "INSUFFICIENT_SURPLUS_ABOVE_SAFETY_STOCK":
-      return "Donor holds no transferable surplus after subtracting reservations, safety stock floor, and 7-day demand buffer.";
+    case "INSUFFICIENT_DONOR_USABLE_INVENTORY":
+    case "DONOR_SAFETY_STOCK_BREACH":
+    case "ZERO_TRANSFERABLE_QUANTITY":
+      return "Donor holds no transferable surplus after subtracting reservations, safety stock floor, and donor review horizon buffer.";
+    case "DONOR_FACILITY_NOT_ELIGIBLE":
+    case "DONOR_FACILITY_INACTIVE":
+      return "Donor facility is inactive or not eligible to ship stock under configured policy.";
     case "COLD_CHAIN_UNSUPPORTED":
+    case "COLD_CHAIN_INCOMPATIBLE":
       return "Route or vehicle profile lacks required 2–8°C cold-chain support.";
     case "COLD_CHAIN_TRANSIT_LIMIT_EXCEEDED":
+    case "COLD_CHAIN_MAX_TRANSIT_EXCEEDED":
       return "Transit duration exceeds maximum allowable cold-chain transit window.";
+    case "TRANSPORT_STORAGE_INCOMPATIBLE":
+    case "RECIPIENT_STORAGE_INCOMPATIBLE":
+    case "HANDLING_RESTRICTION_INCOMPATIBLE":
+      return "Storage or special handling requirements are not met by the candidate transport or recipient capabilities.";
     case "ROUTE_UNAVAILABLE":
+    case "TRANSPORT_ROUTE_UNAVAILABLE":
+    case "TRANSPORT_ETA_UNAVAILABLE":
       return "No valid road corridor or transport estimate is available.";
+    case "ALL_BATCHES_EXPIRED":
+    case "ALL_BATCHES_UNRELEASED_OR_QUARANTINED":
+    case "NO_ELIGIBLE_BATCHES":
+      return "No unreleased, non-expired usable batches are available at the donor facility.";
     case "SHELF_LIFE_POLICY_MISSING":
       return "Recipient minimum shelf-life policy is null; requires human review.";
     case "CAPPED_BY_VEHICLE_CAPACITY":

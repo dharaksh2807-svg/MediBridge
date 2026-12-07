@@ -290,7 +290,8 @@ export function SchematicNetworkFallback({
               const isProvider =
                 cand.candidate.route.source === "OSRM" ||
                 cand.candidate.route.source === "OTHER_PROVIDER" ||
-                cand.candidate.route.source === "CACHE";
+                (cand.candidate.route.source === "CACHE" &&
+                  cand.candidate.route.originalSource !== "SIMULATED");
               const isLateOrInfeasible =
                 !cand.candidate.feasible ||
                 cand.candidate.transport.feasibility === "LATE";

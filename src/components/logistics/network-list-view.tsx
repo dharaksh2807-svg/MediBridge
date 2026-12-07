@@ -47,6 +47,7 @@ export interface NetworkListViewProps {
   onSelectDonor: (donorFacilityId: string) => void;
   onSwitchToMapView: () => void;
   onOpenRecommendation: () => void;
+  isLoading?: boolean;
 }
 
 /**
@@ -65,6 +66,7 @@ export function NetworkListView({
   onSelectDonor,
   onSwitchToMapView,
   onOpenRecommendation,
+  isLoading = false,
 }: NetworkListViewProps) {
   const facilityColumns: DataTableColumn<MapFacilityNode>[] = [
     {
@@ -242,7 +244,7 @@ export function NetworkListView({
       {/* Donor Candidates for Selected Shortage */}
       {selectedShortage ? (
         <Card>
-          <CardHeader className="pb-3">
+          <CardHeader className="flex-wrap gap-3 pb-3">
             <div>
               <CardTitle className="flex items-center gap-2">
                 <Route className="size-4 text-[#1E40AF]" aria-hidden="true" />
@@ -342,16 +344,24 @@ export function NetworkListView({
       ) : null}
 
       {/* All Healthcare Facilities Table */}
-      <DataTable
-        data={facilities}
-        columns={facilityColumns}
-        getRowId={(row) => row.facility.id}
-        caption="All Healthcare Facilities in Network"
-        selectedRowId={selectedFacilityId}
-        onRowClick={(row) => onSelectFacility(row.facility.id)}
-        enableColumnToggle={false}
-        defaultCompact
-      />
+      <div className="space-y-2">
+        <div className="flex items-center justify-between px-0.5">
+          <h2 className="text-sm font-semibold text-[#0F172A]">
+            All Healthcare Facilities in Network ({facilities.length})
+          </h2>
+        </div>
+        <DataTable
+          data={facilities}
+          columns={facilityColumns}
+          getRowId={(row) => row.facility.id}
+          caption="All Healthcare Facilities in Network"
+          isLoading={isLoading}
+          selectedRowId={selectedFacilityId}
+          onRowClick={(row) => onSelectFacility(row.facility.id)}
+          enableColumnToggle={false}
+          defaultCompact
+        />
+      </div>
 
       {/* Active Pipeline Transfers */}
       <Card>
