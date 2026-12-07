@@ -34,6 +34,11 @@ export async function lockBatches(tx: Tx, ids: string[]) {
       Prisma.sql`SELECT id FROM "MedicineBatch" WHERE id IN (${Prisma.join(ids.map((id) => Prisma.sql`${id}::uuid`))}) ORDER BY id FOR UPDATE`,
     );
 }
+/** Prototype-wide per-medicine ordering also protects absent recipient batch rows. */
+export async function lockMedicineStock(tx: Tx, medicineIds: string[]) {
+  for (const id of [...new Set(medicineIds)].sort())
+    await lock(tx, `stock-medicine:${id}`);
+}
 export async function readBatch(tx: Tx, ctx: ServiceContext, id: string) {
   const batch = exists(
     await tx.medicineBatch.findUnique({
@@ -50,7 +55,7 @@ type Deltas = {
   quarantinedDelta?: number;
   expiredDelta?: number;
 };
-async function move(
+export async function move(
   tx: Tx,
   ctx: ServiceContext,
   batch: MedicineBatch,
@@ -69,7 +74,7 @@ async function move(
   });
   await tx.medicineBatch.update({
     where: { id: batch.id },
-    data: { ...quantities, version: { increment: 1 } },
+    data: { ...quantities, version: { increment: 1 }, updatedAt: ctx.clock.now() },
   });
   await tx.inventoryLedgerEntry.create({
     data: {
@@ -103,6 +108,7 @@ export async function receiveBatch(
   referenceType: string,
   referenceId: string,
 ) {
+  await lockMedicineStock(tx, [input.medicineId]);
   const { facility, medicine } = await activeStockTargets(
     tx,
     input.facilityId,
@@ -215,6 +221,7 @@ export async function consumeInventory(ctx: ServiceContext, body: unknown) {
     input,
     undefined,
     async (tx, id) => {
+      await lockMedicineStock(tx, [input.medicineId]);
       const { facility } = await activeStockTargets(
         tx,
         input.facilityId,
@@ -312,6 +319,8 @@ export async function adjustInventory(ctx: ServiceContext, body: unknown) {
     input,
     input.batchId,
     async (tx) => {
+      const target = exists(await tx.medicineBatch.findUnique({ where: { id: input.batchId } }));
+      await lockMedicineStock(tx, [target.medicineId]);
       await lockBatches(tx, [input.batchId]);
       const batch = exists(
         await tx.medicineBatch.findUnique({
@@ -380,6 +389,7 @@ export async function quarantineBatch(
     input,
     batchId,
     async (tx) => {
+      await lockMedicineStock(tx, [existing.medicineId]);
       await lockBatches(tx, [batchId]);
       const batch = exists(
         await tx.medicineBatch.findUnique({

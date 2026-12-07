@@ -375,6 +375,7 @@ model TransferEvent {
   note           String?
   metadata       Json?
   idempotencyKey String
+  receiptReference String?
   createdAt      DateTime        @default(now()) @db.Timestamptz(3)
   transferId     String          @db.Uuid
   actorUserId    String          @db.Uuid
@@ -383,6 +384,7 @@ model TransferEvent {
 
   @@index([transferId, createdAt])
   @@index([idempotencyKey])
+  @@unique([transferId, receiptReference])
 }
 
 model Recommendation {

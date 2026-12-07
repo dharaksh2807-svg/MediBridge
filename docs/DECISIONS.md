@@ -1,5 +1,14 @@
 # MediBridge — Architecture Decision Record
 
+## Phase 4A: Lifecycle resolution and additive operational APIs
+
+The owner explicitly approved retaining the binding lifecycle on December 7,
+2026: approval atomically enters RESERVED, full receipt enters COMPLETED, and
+EXCEPTION remains. No lifecycle amendment. Before shared implementation edits,
+the Codex lead approves the API and receipt-reference schema additions documented
+in [PHASE_4A_BACKEND.md](PHASE_4A_BACKEND.md), including transit/extension actions,
+strict server validation, verified receipt and per-delivery duplicate protection.
+
 > Phase 0D: `IMPLEMENTATION_CONTRACT.md` is binding where earlier draft text conflicts. Phase 0C.3 verification was skipped by owner choice; see `PHASE_1_READINESS.md`.
 
 ## ADR-001: Modular monolith

@@ -23,7 +23,7 @@ import {
   type Tx,
 } from "./context";
 import { purchaseOrderDTO } from "./dto";
-import { receiveBatch } from "./inventory";
+import { lockMedicineStock, receiveBatch } from "./inventory";
 async function readOrder(tx: Tx, ctx: ServiceContext, id: string) {
   const order = exists(
     await tx.purchaseOrder.findUnique({
@@ -226,6 +226,7 @@ export async function receivePurchaseOrder(
     async (tx) => {
       await tx.$queryRaw`SELECT id FROM "PurchaseOrder" WHERE id = ${id}::uuid FOR UPDATE`;
       const order = await readOrder(tx, ctx, id);
+      await lockMedicineStock(tx, order.lines.map(line => line.medicineId));
       if (!["APPROVED", "ORDERED"].includes(order.status))
         fail(
           422,

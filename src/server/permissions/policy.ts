@@ -37,6 +37,8 @@ export function requireTransferPermission(
     | "approve"
     | "reject"
     | "dispatch"
+    | "in-transit"
+    | "extend-reservation"
     | "receive"
     | "cancel"
     | "close-exception",
@@ -53,7 +55,9 @@ export function requireTransferPermission(
       );
     return roleAt(actor, ["FACILITY_MANAGER"], donor);
   }
-  if (action === "dispatch")
+  if (action === "extend-reservation")
+    return roleAt(actor, ["FACILITY_MANAGER"], donor);
+  if (action === "dispatch" || action === "in-transit")
     return roleAt(
       actor,
       ["LOGISTICS_COORDINATOR", "FACILITY_MANAGER", "INVENTORY_OFFICER"],
@@ -73,7 +77,7 @@ export function requireTransferPermission(
         "Cancellation is only permitted before dispatch.",
       );
     if (transfer.status !== "RESERVED" && actor.id === transfer.requestedById)
-      return requireScope(actor, either);
+      return roleAt(actor, ["FACILITY_MANAGER", "INVENTORY_OFFICER"], either);
     return roleAt(actor, ["FACILITY_MANAGER"], either);
   }
   if (action === "close-exception")

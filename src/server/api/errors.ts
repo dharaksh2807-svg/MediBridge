@@ -14,6 +14,26 @@ export function errorResponse(
   error: unknown,
   requestId = randomUUID(),
 ): Response {
+  if (
+    error &&
+    typeof error === "object" &&
+    "code" in error &&
+    error.code === "P2010" &&
+    "meta" in error
+  ) {
+    const meta = error.meta;
+    if (
+      meta &&
+      typeof meta === "object" &&
+      "code" in meta &&
+      ["40P01", "40001", "55P03"].includes(String(meta.code))
+    )
+      error = new ApiFailure(
+        409,
+        "CONCURRENT_MODIFICATION",
+        "Concurrent change; retry with the same idempotency key.",
+      );
+  }
   if (error && typeof error === "object" && "code" in error) {
     const mapped: Record<string, [number, string, string]> = {
       P2002: [

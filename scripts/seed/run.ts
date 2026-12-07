@@ -137,9 +137,9 @@ export async function seedSyntheticDataset(
         await tx.routeCache.createMany({ data: dataset.routeCache });
         await tx.stockPolicy.createMany({ data: dataset.stockPolicies });
         await tx.medicineBatch.createMany({ data: dataset.medicineBatches });
-        await tx.consumptionRecord.createMany({
-          data: dataset.consumptionRecords,
-        });
+        // Bound network payloads while preserving the single atomic seed transaction.
+        for (let offset = 0; offset < dataset.consumptionRecords.length; offset += 500)
+          await tx.consumptionRecord.createMany({ data: dataset.consumptionRecords.slice(offset, offset + 500) });
         await tx.purchaseOrder.createMany({ data: dataset.purchaseOrders });
         await tx.purchaseOrderLine.createMany({
           data: dataset.purchaseOrderLines,
@@ -491,8 +491,8 @@ export async function seedSyntheticDataset(
         await tx.stockPolicy.createMany({ data: newPolicies });
       if (newBatches.length)
         await tx.medicineBatch.createMany({ data: newBatches });
-      if (newConsumptionRecords.length)
-        await tx.consumptionRecord.createMany({ data: newConsumptionRecords });
+      for (let offset = 0; offset < newConsumptionRecords.length; offset += 500)
+        await tx.consumptionRecord.createMany({ data: newConsumptionRecords.slice(offset, offset + 500) });
       if (newPurchaseOrders.length)
         await tx.purchaseOrder.createMany({ data: newPurchaseOrders });
       if (newPurchaseOrderLines.length)

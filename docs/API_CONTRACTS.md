@@ -1,5 +1,14 @@
 # MediBridge — API Contracts
 
+## Phase 4A operational transfer addendum
+
+The owner resolved the Phase 4A state-list conflict in favor of the binding
+lifecycle. Codex lead approves the concrete additive API/schema decisions in
+[PHASE_4A_BACKEND.md](PHASE_4A_BACKEND.md) before shared implementation changes.
+That addendum supplies strict mutation bodies, in-transit and reservation-extension
+actions, verified per-delivery receipt identity, discrepancy closure, version
+checks and scoped detail/list DTOs. No APPROVED or RECEIVED transfer state is added.
+
 > Phase 0D: `IMPLEMENTATION_CONTRACT.md` is binding where earlier draft text conflicts. Phase 0C.3 verification was skipped by owner choice; see `PHASE_1_READINESS.md`.
 
 **Base path:** `/api/v1`  

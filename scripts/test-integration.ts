@@ -25,6 +25,8 @@ const client = new pg.Client({
 let db: PrismaClient | undefined;
 let server: ChildProcess | undefined;
 let created = false;
+let phase = "connect";
+let lastSeedQuery = "none";
 async function stopServer() {
   if (!server || server.exitCode !== null) return;
   const child = server;
@@ -37,6 +39,7 @@ async function stopServer() {
 }
 try {
   await client.connect();
+  phase = "migrations";
   await client.query(`CREATE SCHEMA "${schema}"`);
   created = true;
   await client.query(`SET search_path TO "${schema}"`);
@@ -52,12 +55,21 @@ try {
     await client.query(sql);
   }
   console.log("Applied all migrations to a new disposable PostgreSQL schema.");
-  db = new PrismaClient({
+  const seedDb = new PrismaClient({
     adapter: new PrismaPg({ connectionString: testUrl }, { schema }),
+    log: [{ emit: "event", level: "query" }],
   });
+  seedDb.$on("query", (event) => {
+    // Record only model identifiers and timings, never SQL, parameters or URLs.
+    lastSeedQuery = `${event.query.match(/(?:FROM|INTO|UPDATE) "[^"]+"\."(\w+)"/)?.[1] ?? "transaction"}:${event.duration}ms`;
+    if (process.env.MEDIBRIDGE_TEST_DIAGNOSTICS === "1" && phase === "seed")
+      console.log("Seed query completed:", lastSeedQuery);
+  });
+  db = seedDb;
   const password =
     process.env.DEMO_SEED_PASSWORD || randomBytes(24).toString("hex");
   const scenarioAsOf = process.env.SCENARIO_AS_OF || "2026-12-06T00:00:00.000Z";
+  phase = "seed";
   await seedSyntheticDataset(db, { scenarioAsOf, password });
   console.log("Seeded synthetic fixtures in the disposable schema.");
   const port = "3187";
@@ -72,6 +84,7 @@ try {
     SCENARIO_AS_OF: scenarioAsOf,
     APP_ENV: "demo",
   };
+  phase = "application startup";
   server = spawn(
     process.execPath,
     ["node_modules/next/dist/bin/next", "start", "--port", port],
@@ -92,6 +105,7 @@ try {
     await new Promise((resolve) => setTimeout(resolve, 200));
   }
   if (!ready) throw new Error("Integration application did not become ready.");
+  phase = "tests";
   const code = await new Promise<number>((resolve, reject) => {
     const tests = spawn(
       process.execPath,
@@ -111,7 +125,15 @@ try {
 } catch (error) {
   console.error(
     "Disposable integration run failed:",
+    phase,
+    phase === "seed" ? lastSeedQuery : "",
     error instanceof Error ? error.name : "unknown error",
+    error &&
+      typeof error === "object" &&
+      "code" in error &&
+      /^P\d{4}$/.test(String(error.code))
+      ? String(error.code)
+      : "",
   );
   process.exitCode = 1;
 } finally {
