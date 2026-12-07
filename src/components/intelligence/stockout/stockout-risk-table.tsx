@@ -122,7 +122,7 @@ export function StockoutRiskTable({
                 <span className="font-semibold text-[#0F172A]">
                   {row.medicine.displayName}
                 </span>
-                <CriticalityBadge criticality={row.medicine.criticality} compact />
+                <CriticalityBadge criticality={row.effectiveCriticality ?? row.medicine.criticality} compact />
                 {isCold ? (
                   <ColdChainBadge requirement="COLD_CHAIN" compact />
                 ) : null}

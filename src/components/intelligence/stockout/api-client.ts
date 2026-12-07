@@ -358,11 +358,13 @@ function normalizeForecastListResponse(
 export async function fetchStockoutRisks(
   filters: StockoutFiltersState,
   scopedFixtures: StockoutRiskItem[],
+  options: { allowMockFallback?: boolean } = {},
 ): Promise<{ items: StockoutRiskItem[]; meta: StockoutQueryMetadata }> {
   const params = new URLSearchParams();
   if (filters.facilityId) params.set("facilityId", filters.facilityId);
   if (filters.medicineId) params.set("medicineId", filters.medicineId);
   if (filters.priority !== "ALL") params.set("priority", filters.priority);
+  params.set("horizonDays", String(filters.horizon));
   const qs = params.toString();
 
   try {
@@ -371,7 +373,10 @@ export async function fetchStockoutRisks(
       { method: "GET", cache: "no-store" },
     );
 
-    if (response.status === 404 || response.status === 501) {
+    if (
+      options.allowMockFallback !== false &&
+      (response.status === 404 || response.status === 501)
+    ) {
       const filtered = filterStockoutRisks(scopedFixtures, filters);
       return {
         items: filtered,
@@ -392,7 +397,23 @@ export async function fetchStockoutRisks(
     const body = (await response.json()) as
       | ApiSuccess<unknown>
       | Paginated<unknown>;
-    const fallbackById = new Map(scopedFixtures.map((i) => [i.id, i]));
+    if (
+      options.allowMockFallback === false &&
+      (!Array.isArray(body.data) || !body.data.every(isLiveStockoutItemShape))
+    ) {
+      throw new StockoutApiError(
+        502,
+        "INVALID_INTELLIGENCE_RESPONSE",
+        "Database-backed stockout response is unavailable.",
+      );
+    }
+    const metadata = body as typeof body & {
+      asOf?: string;
+      unavailable?: unknown[];
+    };
+    const fallbackById = new Map(
+      (options.allowMockFallback === false ? [] : scopedFixtures).map((i) => [i.id, i]),
+    );
     const items = filterStockoutRisks(
       normalizeForecastListResponse(body, fallbackById),
       filters,
@@ -402,11 +423,15 @@ export async function fetchStockoutRisks(
       items,
       meta: {
         source: "LIVE_API",
-        asOf: items[0]?.asOf ?? STOCKOUT_MOCK_AS_OF,
+        asOf: metadata.asOf ?? items[0]?.asOf ?? "",
         totalCount: items.length,
+        notice: metadata.unavailable?.length
+          ? `${metadata.unavailable.length} facility-medicine pairs are unavailable because configuration is missing or inactive.`
+          : undefined,
       },
     };
   } catch (error) {
+    if (options.allowMockFallback === false) throw error;
     if (error instanceof StockoutApiError) {
       throw error;
     }
@@ -428,17 +453,21 @@ export async function fetchStockoutDetail(
   facilityId: string,
   medicineId: string,
   fallbackDetail: StockoutDetailPayload | null,
+  options: { allowMockFallback?: boolean; horizonDays?: number } = {},
 ): Promise<{
   detail: StockoutDetailPayload | null;
   source: "LIVE_API" | "MOCK_PREVIEW";
 }> {
   try {
     const response = await fetch(
-      `/api/v1/intelligence/stockout/${encodeURIComponent(facilityId)}/${encodeURIComponent(medicineId)}`,
+      `/api/v1/intelligence/stockout/${encodeURIComponent(facilityId)}/${encodeURIComponent(medicineId)}${options.horizonDays ? `?horizonDays=${options.horizonDays}` : ""}`,
       { method: "GET", cache: "no-store" },
     );
 
-    if (response.status === 404 || response.status === 501) {
+    if (
+      options.allowMockFallback !== false &&
+      (response.status === 404 || response.status === 501)
+    ) {
       return { detail: fallbackDetail, source: "MOCK_PREVIEW" };
     }
 
@@ -450,8 +479,16 @@ export async function fetchStockoutDetail(
     if (body?.data && "historicalConsumption" in body.data) {
       return { detail: { ...body.data, isMockFixture: false }, source: "LIVE_API" };
     }
+    if (options.allowMockFallback === false) {
+      throw new StockoutApiError(
+        502,
+        "INVALID_INTELLIGENCE_RESPONSE",
+        "Database-backed forecast detail is unavailable.",
+      );
+    }
     return { detail: fallbackDetail, source: "MOCK_PREVIEW" };
   } catch (error) {
+    if (options.allowMockFallback === false) throw error;
     if (error instanceof StockoutApiError) throw error;
     return { detail: fallbackDetail, source: "MOCK_PREVIEW" };
   }
@@ -476,7 +513,7 @@ export async function recalculateStockoutForecasts(params: {
       return {
         status: "UNAVAILABLE",
         message:
-          "Backend recalculation endpoint (/api/v1/intelligence/recalculate) is pending Phase 2 server integration. Static pre-computed fixtures remain active.",
+          "The forecast recalculation service is unavailable.",
       };
     }
 
@@ -498,7 +535,7 @@ export async function recalculateStockoutForecasts(params: {
     return {
       status: "UNAVAILABLE",
       message:
-        "Forecast recalculation service unreachable; static pre-computed fixtures remain displayed.",
+        "The forecast recalculation service is unreachable.",
     };
   }
 }

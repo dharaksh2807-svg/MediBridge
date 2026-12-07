@@ -252,3 +252,9 @@ PROCUREMENT_OFFICER creates/submits purchase orders. Approval requires a differe
 ## 8. Phase 2A concrete backend contract
 
 Codex lead approves the additive contracts in [PHASE_2A_BACKEND.md](PHASE_2A_BACKEND.md) for the explicitly requested Phase 2A implementation. The existing baseline routes and DTO fields are preserved. Supplier CRUD, purchase-order listing, dashboard aggregation, daily consumption response shapes and all required mutation reason/idempotency fields are specified there and in `src/contracts/core.ts`. Facility DTO adds optional `timezone`; medicine DTO adds optional `active`, always returned by the backend. These additions do not authorize redistribution or forecast implementation.
+
+## 9. Phase 2L production intelligence contract
+
+The owner authorized production intelligence integration following Phase 2K checkpoint `3f88e45`. The Codex lead approves the additive read models and query schemas in `src/contracts/intelligence.ts`. Existing canonical forecast fields are preserved. The concrete five-endpoint shapes, scope and role rules, null/unavailable fields and read-only recalculation behavior are recorded in `PHASE_2L_PRODUCTION_INTELLIGENCE.md`.
+
+These routes connect persisted PostgreSQL inputs to the corrected forecasting, expiry and emergency engines. They preserve the approved inclusive facility-local expiry policy. Production screens disable mock fallback. Recipient matching, routing and valuation are explicit unavailable fields pending their respective integrations.

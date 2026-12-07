@@ -3,12 +3,13 @@ import type { FacilityDTO, MedicineDTO } from "@/contracts/dto";
 import type { ForecastHorizonDays } from "@/components/shared/types";
 import {
   StockoutDashboard,
-  alignMockDetailsWithScope,
   type StockoutRiskLevel,
 } from "@/components/intelligence/stockout";
 import { ApiFailure } from "@/server/api/errors";
 import { requirePrincipal } from "@/server/auth/session";
 import { getDb } from "@/server/db/client";
+import { getClock } from "@/server/clock";
+import type { StockoutDetailPayload } from "@/contracts/intelligence";
 
 export const dynamic = "force-dynamic";
 
@@ -116,11 +117,7 @@ export default async function StockoutIntelligencePage({
     storageRequirements: m.storageRequirements,
   }));
 
-  const initialDetails = alignMockDetailsWithScope({
-    isPlatformAdmin,
-    accessibleFacilities,
-    medicines: medicinesCatalog,
-  });
+  const initialDetails: StockoutDetailPayload[] = [];
 
   const requestedFacilityId = pickFirst(resolvedParams.facilityId);
   const safeFacilityId =
@@ -140,6 +137,8 @@ export default async function StockoutIntelligencePage({
   return (
     <StockoutDashboard
       initialDetails={initialDetails}
+      allowMockPreview={false}
+      initialAsOf={getClock().now().toISOString()}
       accessibleFacilities={accessibleFacilities}
       medicinesCatalog={medicinesCatalog}
       isPlatformAdmin={isPlatformAdmin}

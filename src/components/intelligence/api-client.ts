@@ -43,6 +43,9 @@ export function sortEmergencyAlertsDeterministically(
   alerts: EmergencyAlertItem[],
 ): EmergencyAlertItem[] {
   return [...alerts].sort((a, b) => {
+    if (a.priorityRank !== undefined && b.priorityRank !== undefined) {
+      return a.priorityRank - b.priorityRank;
+    }
     const tierDiff =
       URGENCY_TIER_RANK[a.urgencyTier] - URGENCY_TIER_RANK[b.urgencyTier];
     if (tierDiff !== 0) return tierDiff;
@@ -107,7 +110,7 @@ function deriveExpiryWindow(
   if (daysUntilExpiry <= 7) return "7D";
   if (daysUntilExpiry <= 15) return "15D";
   if (daysUntilExpiry <= 30) return "30D";
-  return "60D";
+  return daysUntilExpiry <= 60 ? "60D" : "BEYOND_60D";
 }
 
 function normalizeExpiryBatch(raw: unknown): ExpiryBatchItem {
@@ -169,7 +172,8 @@ function normalizeExpiryBatch(raw: unknown): ExpiryBatchItem {
       r.expiryWindow === "7D" ||
       r.expiryWindow === "15D" ||
       r.expiryWindow === "30D" ||
-      r.expiryWindow === "60D"
+      r.expiryWindow === "60D" ||
+      r.expiryWindow === "BEYOND_60D"
         ? r.expiryWindow
         : deriveExpiryWindow(daysUntilExpiry),
     qualityStatus,
@@ -298,6 +302,7 @@ function normalizeEmergencyAlert(raw: unknown): EmergencyAlertItem {
   const rec = asRecord(r.recommendedResponse);
 
   return {
+    priorityRank: asNullableNumber(r.priorityRank) ?? undefined,
     id: asString(r.id, `${facilityId}:${medicineId}`),
     facilityId,
     facilityCode: asString(r.facilityCode, "FAC"),
@@ -318,7 +323,7 @@ function normalizeEmergencyAlert(raw: unknown): EmergencyAlertItem {
     safetyStockQuantity: asNumber(r.safetyStockQuantity, 0),
     confirmedInboundQuantity: asNumber(r.confirmedInboundQuantity, 0),
     openProposedQuantity: asNumber(r.openProposedQuantity, 0),
-    recipientNeedAtArrival: asNumber(r.recipientNeedAtArrival, 0),
+    recipientNeedAtArrival: asNullableNumber(r.recipientNeedAtArrival),
     averageDailyUsage: asNullableNumber(r.averageDailyUsage),
     baselineDailyUsage: asNullableNumber(r.baselineDailyUsage),
     forecastMethod:
@@ -381,8 +386,9 @@ function normalizeEmergencyAlert(raw: unknown): EmergencyAlertItem {
         ? r.urgencyTier
         : "LOW",
     urgencyClassificationSource:
-      r.urgencyClassificationSource === "DETERMINISTIC_SIMULATED"
-        ? "DETERMINISTIC_SIMULATED"
+      r.urgencyClassificationSource === "DETERMINISTIC_SIMULATED" ||
+      r.urgencyClassificationSource === "DETERMINISTIC_ESTIMATE"
+        ? r.urgencyClassificationSource
         : "SIMULATED_FALLBACK",
     urgencyScore: asNumber(r.urgencyScore ?? r.priorityScore, 0),
     scoreFactors: normalizeScoreFactors(r.scoreFactors ?? r.factors),
@@ -428,6 +434,7 @@ export async function fetchExpiryIntelligence(params: {
   facilityId?: string | null;
   withinDays?: ExpiryWindowFilter;
   fetchImpl?: typeof fetch;
+  allowMockFallback?: boolean;
 }): Promise<ExpiryIntelligencePayload> {
   const fetchFn = params.fetchImpl ?? fetch;
   const qs = new URLSearchParams();
@@ -448,9 +455,8 @@ export async function fetchExpiryIntelligence(params: {
   });
 
   if (
-    response.status === 404 ||
-    response.status === 405 ||
-    response.status === 501
+    params.allowMockFallback !== false &&
+    (response.status === 404 || response.status === 405 || response.status === 501)
   ) {
     return buildScopedExpiryFallback(params.scope, params.facilityId);
   }
@@ -462,6 +468,16 @@ export async function fetchExpiryIntelligence(params: {
   const json = (await response.json()) as { data?: unknown };
   const envelopeData = json.data;
   const dataObj = asRecord(envelopeData);
+  if (
+    params.allowMockFallback === false &&
+    (!Array.isArray(dataObj.batches) || dataObj.dataSource !== "api" || typeof dataObj.asOf !== "string")
+  ) {
+    throw new IntelligenceApiError(
+      502,
+      "INVALID_INTELLIGENCE_RESPONSE",
+      "Database-backed expiry response is unavailable.",
+    );
+  }
   const rawList = Array.isArray(envelopeData)
     ? envelopeData
     : Array.isArray(dataObj.batches)
@@ -485,6 +501,7 @@ export async function fetchExpiryIntelligence(params: {
       (b) => b.projectedConsumedBeforeExpiry === null || b.dataQuality !== "SUFFICIENT",
     ),
     dataSource: "api",
+    endpointStatusNote: asNullableString(dataObj.endpointStatusNote) ?? undefined,
   };
 }
 
@@ -493,6 +510,7 @@ export async function fetchEmergencyIntelligence(params: {
   facilityId?: string | null;
   priority?: UrgencyTier | "ALL";
   fetchImpl?: typeof fetch;
+  allowMockFallback?: boolean;
 }): Promise<EmergencyIntelligencePayload> {
   const fetchFn = params.fetchImpl ?? fetch;
   const qs = new URLSearchParams();
@@ -509,9 +527,8 @@ export async function fetchEmergencyIntelligence(params: {
   });
 
   if (
-    response.status === 404 ||
-    response.status === 405 ||
-    response.status === 501
+    params.allowMockFallback !== false &&
+    (response.status === 404 || response.status === 405 || response.status === 501)
   ) {
     return buildScopedEmergencyFallback(params.scope, params.facilityId);
   }
@@ -523,6 +540,16 @@ export async function fetchEmergencyIntelligence(params: {
   const json = (await response.json()) as { data?: unknown };
   const envelopeData = json.data;
   const dataObj = asRecord(envelopeData);
+  if (
+    params.allowMockFallback === false &&
+    (!Array.isArray(dataObj.alerts) || dataObj.dataSource !== "api" || typeof dataObj.asOf !== "string")
+  ) {
+    throw new IntelligenceApiError(
+      502,
+      "INVALID_INTELLIGENCE_RESPONSE",
+      "Database-backed emergency response is unavailable.",
+    );
+  }
   const rawList = Array.isArray(envelopeData)
     ? envelopeData
     : Array.isArray(dataObj.alerts)
@@ -540,8 +567,11 @@ export async function fetchEmergencyIntelligence(params: {
     currency: asString(dataObj.currency, "INR"),
     alerts,
     routingHealth:
-      dataObj.routingHealth === "OSRM_LIVE" ? "OSRM_LIVE" : "SIMULATED_FALLBACK",
+      dataObj.routingHealth === "UNAVAILABLE"
+        ? "UNAVAILABLE"
+        : dataObj.routingHealth === "OSRM_LIVE" ? "OSRM_LIVE" : "SIMULATED_FALLBACK",
     dataSource: "api",
+    endpointStatusNote: asNullableString(dataObj.endpointStatusNote) ?? undefined,
   };
 }
 
@@ -566,7 +596,7 @@ export async function triggerIntelligenceRecalculate(params: {
     return {
       status: "endpoint_unavailable",
       message:
-        "Recalculation endpoint (/api/v1/intelligence/recalculate) is awaiting Phase 2 backend integration.",
+        "The intelligence recalculation service is unavailable.",
     };
   }
 

@@ -74,13 +74,13 @@ function getConditionCallout(
           detail.inventory.quarantinedQuantity > 0 || detail.inventory.expiredQuantity > 0
             ? ` (${detail.inventory.quarantinedQuantity} quarantined, ${detail.inventory.expiredQuantity} expired units are excluded from usable stock)`
             : ""
-        }. This is a live stockout rather than a future projection.`,
+        }. This is a recorded stockout at the calculation's as-of time.`,
       };
     case "PREDICTED_STOCKOUT":
       return {
         tone: "warning",
         title: `Predicted Stockout on ${formatUtcDate(detail.forecast.projectedStockoutAt)}`,
-        message: `At ${detail.averageDailyUsageDisplay?.toFixed(1) ?? "—"} ${unit}s/day, current usable stock (${detail.inventory.usableAvailableQuantity}) depletes in ${detail.forecast.daysOfSupply?.toFixed(1) ?? "—"} days. Safety-stock floor (${detail.safetyStockQuantity}) ${
+        message: `The batch-aware projection reaches stockout in ${(detail.projectedDaysUntilStockout ?? detail.forecast.daysOfSupply)?.toFixed(1) ?? "—"} days at estimated demand ${detail.averageDailyUsageDisplay?.toFixed(1) ?? "—"} ${unit}s/day. Current usable stock is ${detail.inventory.usableAvailableQuantity}. Safety-stock floor (${detail.safetyStockQuantity}) ${
           detail.forecast.safetyStockBreachAt === detail.asOf
             ? "is already breached"
             : `breaches on ${formatUtcDate(detail.forecast.safetyStockBreachAt)}`
@@ -218,7 +218,7 @@ export function StockoutPredictionDetail({
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              <CriticalityBadge criticality={detail.medicine.criticality} compact />
+              <CriticalityBadge criticality={detail.effectiveCriticality ?? detail.medicine.criticality} compact />
               {isColdChain ? (
                 <ColdChainBadge requirement="COLD_CHAIN" compact />
               ) : null}
@@ -536,7 +536,7 @@ export function StockoutPredictionDetail({
                 enter projections (never added to physical on-hand)
               </CardDescription>
             </div>
-            <ProvenanceBadge provenance="VERIFIED" compact />
+            <ProvenanceBadge provenance={detail.provenance} compact />
           </CardHeader>
           <CardContent className="space-y-4">
             {detail.confirmedInboundSupply.length === 0 ? (

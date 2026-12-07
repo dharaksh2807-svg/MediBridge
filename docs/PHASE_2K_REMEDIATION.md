@@ -1,8 +1,10 @@
 # Phase 2K remediation integration review
 
+This document records the Phase 2K checkpoint. Phase 2L production wiring and its C-01 closure evidence are documented in `PHASE_2L_PRODUCTION_INTELLIGENCE.md`.
+
 ## Status and repository baseline
 
-Task ID is Phase 2K remediation integration. Phase 2K remains incomplete because C-01 has an outstanding production integration release blocker.
+Task ID is Phase 2K remediation integration. At this checkpoint, C-01 remained an outstanding production integration release blocker.
 
 The repository started clean on `main` at `27bf6cb`. Integration uses `codex/phase-2k-remediation` in `/Users/dharaksh/Projects/MediBridge`. No unrelated working changes existed at the start. The final integration commit is recorded in the accompanying completion report.
 

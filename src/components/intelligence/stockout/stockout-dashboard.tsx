@@ -43,6 +43,8 @@ export interface StockoutDashboardProps {
   initialMedicineId?: string | null;
   initialPriority?: StockoutRiskLevel | "ALL";
   initialHorizon?: ForecastHorizonDays;
+  allowMockPreview?: boolean;
+  initialAsOf?: string;
 }
 
 export function StockoutDashboard({
@@ -55,6 +57,8 @@ export function StockoutDashboard({
   initialMedicineId = null,
   initialPriority = "ALL",
   initialHorizon = 14,
+  allowMockPreview = true,
+  initialAsOf,
 }: StockoutDashboardProps) {
   const {
     activeFacilityId,
@@ -132,11 +136,10 @@ export function StockoutDashboard({
 
   const [allItems, setAllItems] = React.useState<StockoutRiskItem[]>(initialRiskItems);
   const [queryMeta, setQueryMeta] = React.useState<StockoutQueryMetadata>({
-    source: "MOCK_PREVIEW",
-    asOf: initialDetails[0]?.asOf ?? "2026-12-06T00:00:00.000Z",
+    source: allowMockPreview ? "MOCK_PREVIEW" : "LIVE_API",
+    asOf: initialAsOf ?? initialDetails[0]?.asOf ?? "",
     totalCount: initialRiskItems.length,
-    notice:
-      "Mock Forecast Preview Active — /api/v1/intelligence/stockout is not yet mounted; displaying deterministic synthetic fixtures (SIMULATED).",
+    notice: allowMockPreview ? "Isolated synthetic fixture preview." : undefined,
   });
   const [isLoadingList, setIsLoadingList] = React.useState(false);
   const [listError, setListError] = React.useState<{
@@ -171,6 +174,10 @@ export function StockoutDashboard({
         return;
       }
       setIsLoadingList(true);
+      if (!allowMockPreview) {
+        setAllItems([]);
+        setSelectedDetail(null);
+      }
       setListError(null);
       try {
         const result = await fetchStockoutRisks(
@@ -183,6 +190,7 @@ export function StockoutDashboard({
             query: "",
           },
           initialRiskItems,
+          { allowMockFallback: allowMockPreview },
         );
         if (cancelled) return;
         if (result.meta.source === "MOCK_PREVIEW") {
@@ -226,6 +234,7 @@ export function StockoutDashboard({
     isPlatformAdmin,
     accessibleFacilities.length,
     initialRiskItems,
+    allowMockPreview,
   ]);
 
   // Apply deterministic client filters for responsive interaction
@@ -306,18 +315,27 @@ export function StockoutDashboard({
           item.facility.id,
           item.medicine.id,
           fallbackDetail,
+          { allowMockFallback: allowMockPreview, horizonDays: filters.horizon },
         );
         if (res.source === "MOCK_PREVIEW") {
           endpointUnavailableRef.current = true;
         }
         setSelectedDetail(res.detail ?? fallbackDetail);
-      } catch {
+      } catch (error) {
         setSelectedDetail(fallbackDetail);
+        if (!allowMockPreview) {
+          setListError({
+            title: "Forecast detail unavailable",
+            message: error instanceof Error
+              ? error.message
+              : "Unable to load the database-backed forecast.",
+          });
+        }
       } finally {
         setIsLoadingDetail(false);
       }
     },
-    [fixtureDetailMap],
+    [fixtureDetailMap, allowMockPreview, filters.horizon],
   );
 
   const handleChangeFilters = React.useCallback(
@@ -364,7 +382,9 @@ export function StockoutDashboard({
       setRecalcStatus(result.message);
       if (result.status === "COMPLETED") {
         endpointUnavailableRef.current = false;
-        const refreshed = await fetchStockoutRisks(filters, initialRiskItems);
+        const refreshed = await fetchStockoutRisks(filters, initialRiskItems, {
+          allowMockFallback: allowMockPreview,
+        });
         setAllItems(
           refreshed.meta.source === "MOCK_PREVIEW"
             ? initialRiskItems
@@ -381,7 +401,7 @@ export function StockoutDashboard({
     } finally {
       setRecalcBusy(false);
     }
-  }, [effectiveFacilityId, medicineId, filters, initialRiskItems]);
+  }, [effectiveFacilityId, medicineId, filters, initialRiskItems, allowMockPreview]);
 
   const hasAnyFilter =
     Boolean(effectiveFacilityId && !lockSingleFacility) ||
@@ -438,6 +458,12 @@ export function StockoutDashboard({
                 queryMeta.notice ??
                 "Displaying pre-computed deterministic synthetic fixtures aligned to Phase 1C seed scenarios."
               }
+            />
+          ) : queryMeta.notice ? (
+            <ErrorBanner
+              tone="warning"
+              title="Intelligence unavailable for some records"
+              message={queryMeta.notice}
             />
           ) : null}
 

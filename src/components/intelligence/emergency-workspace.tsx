@@ -273,6 +273,7 @@ export function EmergencyWorkspace({
 
     fetchEmergencyIntelligence({
       scope: actorScope,
+      allowMockFallback: false,
       facilityId: activeFacilityId,
       priority: priorityFilter,
     })
@@ -472,7 +473,7 @@ export function EmergencyWorkspace({
           <p className="mb-tabular text-[11px] text-[#475569]">
             Usable <strong>{row.usableAvailableQuantity}</strong> / Safety{" "}
             {row.safetyStockQuantity} {row.unitOfMeasure} · Need{" "}
-            <strong>{row.recipientNeedAtArrival}</strong>
+            <strong>{row.recipientNeedAtArrival ?? "Unavailable"}</strong>
           </p>
           {row.criticalitySource === "SIMULATED_FALLBACK" ||
           row.uncertaintyFlags.length > 0 ? (
@@ -600,10 +601,10 @@ export function EmergencyWorkspace({
       }
       banner={
         <div className="space-y-2.5">
-          {payload?.dataSource === "simulated_fallback" && payload.endpointStatusNote ? (
+          {payload?.endpointStatusNote ? (
             <ErrorBanner
               tone="caution"
-              title="Isolated Synthetic Fixture Mode"
+              title={payload.dataSource === "api" ? "Database-backed intelligence" : "Isolated Synthetic Fixture Mode"}
               message={payload.endpointStatusNote}
             />
           ) : null}

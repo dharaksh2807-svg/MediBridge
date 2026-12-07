@@ -6,6 +6,7 @@ import type { ShellFacilitySummary } from "@/components/shared/types";
 import { ApiFailure } from "@/server/api/errors";
 import { requirePrincipal } from "@/server/auth/session";
 import { getDb } from "@/server/db/client";
+import { getClock } from "@/server/clock";
 
 export const dynamic = "force-dynamic";
 
@@ -40,8 +41,7 @@ export default async function ExpiryIntelligencePage() {
     storageCapabilities: f.storageCapabilities,
   }));
 
-  const scenarioAsOf =
-    process.env.SCENARIO_AS_OF ?? "2026-12-06T00:00:00.000Z";
+  const scenarioAsOf = getClock().now().toISOString();
 
   return (
     <React.Suspense fallback={<div className="p-6"><KpiRowSkeleton count={4} /></div>}>

@@ -281,6 +281,7 @@ export function ExpiryWorkspace({
 
     fetchExpiryIntelligence({
       scope: actorScope,
+      allowMockFallback: false,
       facilityId: effectiveFacilityId,
       withinDays: windowFilter,
     })
@@ -413,6 +414,7 @@ export function ExpiryWorkspace({
     () => buildExpiryHorizonChartBuckets(allBatches),
     [allBatches],
   );
+  const hasBatchValuation = allBatches.some((b) => b.estimatedWastageCostMinor !== null);
   const maxChartUnits = Math.max(
     1,
     ...chartBuckets.map((b) => b.consumedBeforeExpiry + b.potentiallyUnused),
@@ -753,10 +755,10 @@ export function ExpiryWorkspace({
       badge={<ProvenanceBadge provenance="SIMULATED" />}
       banner={
         <div className="space-y-2.5">
-          {payload?.dataSource === "simulated_fallback" && payload.endpointStatusNote ? (
+          {payload?.endpointStatusNote ? (
             <ErrorBanner
               tone="caution"
-              title="Isolated Synthetic Fixture Mode"
+              title={payload.dataSource === "api" ? "Database-backed intelligence" : "Isolated Synthetic Fixture Mode"}
               message={payload.endpointStatusNote}
             />
           ) : null}
@@ -764,7 +766,7 @@ export function ExpiryWorkspace({
             <ErrorBanner
               tone="warning"
               title="Partial consumption history notice"
-              message="One or more batches have LIMITED or missing historical consumption; potentially unused figures show raw countdown or limited-data estimates without treating missing days as zero."
+              message="Consumption history is limited or missing for some batches. Their projections are unavailable or uncertain. Chart totals include only available estimates."
             />
           ) : null}
           {recalcNotice ? (
@@ -832,7 +834,7 @@ export function ExpiryWorkspace({
               >
                 <KpiStatCard
                   label={`Expiring <= ${summary.withinDays} Days`}
-                  value={summary.potentiallyUnusedUnits}
+                  value={summary.potentiallyUnusedUnits ?? "Unavailable"}
                   unit="unused est."
                   tone={tone}
                   statusLabel={`${summary.batchCount} batches · ${formatMinorCurrency(summary.estimatedWastageCostMinor, summary.currency)}`}
@@ -907,7 +909,7 @@ export function ExpiryWorkspace({
                             {bucket.potentiallyUnused}
                           </td>
                           <td className="mb-tabular py-2 pl-3 text-right font-semibold">
-                            {formatMinorCurrency(bucket.wastageCostMinor, "INR")}
+                            {formatMinorCurrency(hasBatchValuation ? bucket.wastageCostMinor : null, "INR")}
                           </td>
                         </tr>
                       ))}
@@ -943,7 +945,7 @@ export function ExpiryWorkspace({
                             <strong className="text-[#9A3412]">
                               {bucket.potentiallyUnused}
                             </strong>{" "}
-                            unused ({formatMinorCurrency(bucket.wastageCostMinor, "INR")})
+                            unused ({formatMinorCurrency(hasBatchValuation ? bucket.wastageCostMinor : null, "INR")})
                           </span>
                         </div>
                         <div className="flex h-3 w-full overflow-hidden rounded-full bg-[#F1F5F9]">

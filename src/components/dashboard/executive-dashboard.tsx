@@ -271,6 +271,11 @@ export function ExecutiveDashboard({
       }
       banner={
         <div className="space-y-2.5">
+          <ErrorBanner
+            tone="caution"
+            title="Executive dashboard fixture preview"
+            message="These executive summaries use isolated preview fixtures. Database-backed calculations are available in Stockout, Expiry and Emergency Intelligence."
+          />
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#BAE6FD] bg-[#F0F9FF] px-4 py-2 text-xs text-[#075985]">
             <p className="font-semibold">
               SYNTHETIC DEMONSTRATION · Fixed Scenario Clock: 2026-12-06
