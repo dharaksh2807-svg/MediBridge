@@ -1,3 +1,4 @@
+import { logisticsNetworkResponseSchema, routeResponseSchema } from "@/contracts/phase-three-responses";
 import type {
   CostEstimateDTO,
   DonorCandidateDTO,
@@ -238,11 +239,25 @@ export function normalizeRecommendationDto(raw: unknown): RecommendationDTO {
  * Auth failures (401/403) propagate immediately so RBAC cannot be bypassed.
  */
 export async function fetchLogisticsNetworkSnapshot(params: {
+  previewFixtures?: boolean;
   scope: LogisticsMapActorScope;
   liveFacilities?: FacilityDTO[];
   fetchImpl?: typeof fetch;
 }): Promise<LogisticsNetworkPayload> {
   const fetcher = params.fetchImpl ?? fetch;
+  if (!params.previewFixtures) {
+    try {
+      const response = await fetcher("/api/v1/logistics/network", { cache: "no-store", headers: { Accept: "application/json" } });
+      if (!response.ok) throw await parseApiError(response);
+      const json = asRecord(await response.json());
+      if (!logisticsNetworkResponseSchema.safeParse(json.data).success)
+        throw new LogisticsApiError(502, "INVALID_RESPONSE", "Invalid logistics API response.");
+      return json.data as LogisticsNetworkPayload;
+    } catch (error) {
+      if (error instanceof LogisticsApiError) throw error;
+      throw new LogisticsApiError(503, "NETWORK_UNAVAILABLE", "Logistics service is unavailable.");
+    }
+  }
 
   const fallback = buildScopedLogisticsNetworkFallback({
     scope: params.scope,
@@ -355,11 +370,23 @@ export async function fetchLogisticsNetworkSnapshot(params: {
  * (never fabricates road distance from straight-line distance).
  */
 export async function evaluateCorridorRoute(params: {
+  previewFixtures?: boolean;
   origin: FacilityDTO;
   destination: FacilityDTO;
   fetchImpl?: typeof fetch;
 }): Promise<RouteGeometryCorridor> {
   const { origin, destination } = params;
+  if (!params.previewFixtures) {
+    const response = await (params.fetchImpl ?? fetch)("/api/v1/logistics/route-estimates", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ originFacilityId: origin.id, destinationFacilityId: destination.id }),
+    });
+    if (!response.ok) throw await parseApiError(response);
+    const json = asRecord(await response.json());
+    if (!routeResponseSchema.safeParse(json.data).success) throw new LogisticsApiError(502, "INVALID_RESPONSE", "Invalid route API response.");
+    const route = json.data as RouteDTO & { waypoints?: Array<[number, number]> };
+    return { ...route, id: `route-${origin.id}-${destination.id}`, originCode: origin.code, destinationCode: destination.code, notes: "Server-calculated route. Road geometry unavailable unless supplied by provider or fixture.", waypoints: route.waypoints ?? [] };
+  }
   const fetcher = params.fetchImpl ?? fetch;
 
   const coordsValid =

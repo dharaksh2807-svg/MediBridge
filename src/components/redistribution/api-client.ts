@@ -1,3 +1,4 @@
+import { recommendationRecordSchema, redistributionResponseSchema } from "@/contracts/phase-three-responses";
 import { transferProposalSchema } from "@/contracts/transfers";
 import type {
   DonorCandidateDTO,
@@ -399,6 +400,7 @@ export function normalizeApiRecommendation(
 }
 
 export async function fetchRedistributionRecommendations(params: {
+  previewFixtures?: boolean;
   scope: RedistributionActorScope;
   facilityId?: string | null;
   status?: RecommendationReviewStatus | "ALL";
@@ -416,7 +418,7 @@ export async function fetchRedistributionRecommendations(params: {
     cache: "no-store",
   });
 
-  if (await isUnmountedEndpointResponse(response)) {
+  if (params.previewFixtures && await isUnmountedEndpointResponse(response)) {
     return buildScopedRedistributionFallback(params.scope, params.facilityId);
   }
 
@@ -425,6 +427,10 @@ export async function fetchRedistributionRecommendations(params: {
   }
 
   const json = (await response.json()) as { data?: unknown };
+  if (!params.previewFixtures) {
+    if (!redistributionResponseSchema.safeParse(json.data).success) throw new RedistributionApiError(502, "INVALID_RESPONSE", "Invalid redistribution API response.");
+    return json.data as RedistributionListPayload;
+  }
   const envelopeData = json.data;
   const dataObj = asRecord(envelopeData);
   const rawList = Array.isArray(envelopeData)
@@ -455,6 +461,7 @@ export async function fetchRedistributionRecommendations(params: {
 }
 
 export async function fetchRedistributionRecommendationDetail(params: {
+  previewFixtures?: boolean;
   id: string;
   scope: RedistributionActorScope;
   fetchImpl?: typeof fetch;
@@ -469,7 +476,7 @@ export async function fetchRedistributionRecommendationDetail(params: {
     },
   );
 
-  if (await isUnmountedEndpointResponse(response)) {
+  if (params.previewFixtures && await isUnmountedEndpointResponse(response)) {
     const fallback = buildScopedRedistributionDetailFallback(
       params.id,
       params.scope,
@@ -496,7 +503,8 @@ export async function fetchRedistributionRecommendationDetail(params: {
   }
 
   const json = (await response.json()) as { data?: unknown };
-  const record = normalizeApiRecommendation(json.data);
+  if (!params.previewFixtures && !recommendationRecordSchema.safeParse(json.data).success) throw new RedistributionApiError(502, "INVALID_RESPONSE", "Invalid recommendation API response.");
+  const record = params.previewFixtures ? normalizeApiRecommendation(json.data) : json.data as RedistributionRecommendationRecord;
 
   return {
     asOf: params.scope.scenarioAsOf || REDISTRIBUTION_SCENARIO_AS_OF,
@@ -512,6 +520,7 @@ export async function fetchRedistributionRecommendationDetail(params: {
 }
 
 export async function refreshRedistributionRecommendation(params: {
+  previewFixtures?: boolean;
   id: string;
   scope: RedistributionActorScope;
   fetchImpl?: typeof fetch;
@@ -533,7 +542,7 @@ export async function refreshRedistributionRecommendation(params: {
     },
   );
 
-  if (await isUnmountedEndpointResponse(response)) {
+  if (params.previewFixtures && await isUnmountedEndpointResponse(response)) {
     return {
       status: "endpoint_unavailable",
       message:
@@ -548,12 +557,13 @@ export async function refreshRedistributionRecommendation(params: {
   const json = (await response.json()) as { data?: unknown };
   return {
     status: "refreshed",
-    record: normalizeApiRecommendation(json.data),
+    record: recommendationRecordSchema.parse(json.data) as unknown as RedistributionRecommendationRecord,
     message: "Recommendation refreshed against live backend stock and route state.",
   };
 }
 
 export async function requestRecommendationExplanation(params: {
+  previewFixtures?: boolean;
   recommendationId: string;
   currentRecord: RedistributionRecommendationRecord;
   fetchImpl?: typeof fetch;
@@ -633,6 +643,7 @@ export function createRedistributionIdempotencyKey(prefix = "redist"): string {
  * `POST /api/v1/transfers/:id/submit` (PROPOSED -> PENDING_APPROVAL).
  */
 export async function submitRecommendationForApproval(params: {
+  previewFixtures?: boolean;
   recommendationId: string;
   donorFacilityId: string;
   recipientFacilityId: string;
@@ -644,6 +655,7 @@ export async function submitRecommendationForApproval(params: {
   estimatedArrivalAt?: string | null;
   fetchImpl?: typeof fetch;
 }): Promise<SubmitForApprovalResult> {
+  if (!params.previewFixtures) throw new RedistributionApiError(501, "PHASE_4_UNAVAILABLE", "Transfer submission awaits Phase 4 integration.");
   const validated = transferProposalSchema.parse({
     recommendationId: params.recommendationId,
     donorFacilityId: params.donorFacilityId,
@@ -751,6 +763,7 @@ export async function submitRecommendationForApproval(params: {
  *   review state with mandatory reason without inventing an undocumented API route.
  */
 export async function rejectRecommendationOrTransfer(params: {
+  previewFixtures?: boolean;
   recommendationId: string;
   actorUserId: string;
   reason: string;
@@ -761,6 +774,7 @@ export async function rejectRecommendationOrTransfer(params: {
   rejectedAtIso: string;
   fetchImpl?: typeof fetch;
 }): Promise<RejectRecommendationResult> {
+  if (!params.previewFixtures) throw new RedistributionApiError(501, "PHASE_4_UNAVAILABLE", "Recommendation rejection awaits a persisted review workflow in Phase 4.");
   const trimmedReason = params.reason.trim();
   if (!trimmedReason) {
     throw new RedistributionApiError(

@@ -338,9 +338,9 @@ describe("Phase 3E Server Page, Auth, Navigation & Facility Location Contract", 
       expect.objectContaining({ where: { status: "ACTIVE" } }),
     );
     expect(html).toContain("Logistics Network Map");
-    expect(html).toContain("Epinephrine");
-    expect(html).toContain("DEMO-B");
-    expect(html).toContain("Simulated Routing Fallback");
+    expect(html).not.toContain("Epinephrine");
+    expect(html).toContain("Loading database-backed logistics.");
+    expect(html).toContain("Server routing provenance");
   });
 
   it("supports accessible list view via ?view=list search parameter and falls back if DB fails", async () => {
@@ -358,8 +358,8 @@ describe("Phase 3E Server Page, Auth, Navigation & Facility Location Contract", 
 
     expect(html).toContain("logistics-accessible-list-view");
     expect(html).toContain("All Healthcare Facilities in Network");
-    expect(html).toContain("DEMO-A");
-    expect(html).toContain("DEMO-I");
+    expect(html).not.toContain("DEMO-A");
+    expect(html).not.toContain("DEMO-I");
   });
 
   it("aligns sidebar nav links and breadcrumbs for /logistics/map", () => {
@@ -955,7 +955,7 @@ describe("Logistics Backend Integration Adapter & Provenance Guarantees", () => 
     );
 
     await expect(
-      fetchLogisticsNetworkSnapshot({
+      fetchLogisticsNetworkSnapshot({ previewFixtures: true,
         scope: ADMIN_SCOPE,
         fetchImpl: fetch403 as unknown as typeof fetch,
       }),
@@ -967,7 +967,7 @@ describe("Logistics Backend Integration Adapter & Provenance Guarantees", () => 
       .fn()
       .mockResolvedValue(new Response(null, { status: 404 }));
 
-    const fallbackRes = await fetchLogisticsNetworkSnapshot({
+    const fallbackRes = await fetchLogisticsNetworkSnapshot({ previewFixtures: true,
       scope: ADMIN_SCOPE,
       fetchImpl: fetch404 as unknown as typeof fetch,
     });
@@ -1002,7 +1002,7 @@ describe("Logistics Backend Integration Adapter & Provenance Guarantees", () => 
       );
     });
 
-    const liveRes = await fetchLogisticsNetworkSnapshot({
+    const liveRes = await fetchLogisticsNetworkSnapshot({ previewFixtures: true,
       scope: ADMIN_SCOPE,
       fetchImpl: fetch200 as unknown as typeof fetch,
     });
@@ -1023,7 +1023,7 @@ describe("Logistics Backend Integration Adapter & Provenance Guarantees", () => 
       .fn()
       .mockResolvedValue(new Response(null, { status: 404 }));
 
-    const corridor = await evaluateCorridorRoute({
+    const corridor = await evaluateCorridorRoute({ previewFixtures: true,
       origin,
       destination: dest,
       fetchImpl: fetch404 as unknown as typeof fetch,

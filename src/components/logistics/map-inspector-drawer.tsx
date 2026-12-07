@@ -99,7 +99,7 @@ export function buildAlternativeComparisonRows(params: {
 
   // Also include alternative transport profile variants for the currently selected donor
   // so operators can compare e.g. Standard Ambient Van vs Heavy Truck or Cold-Chain Van vs Express Courier.
-  if (selectedCandidate) {
+  if (selectedCandidate && shortage.dataSource !== "api") {
     const requiresColdChain = shortage.medicine.storageRequirements.some((r) =>
       r.toUpperCase().includes("COLD_CHAIN"),
     );
@@ -511,7 +511,7 @@ export function MapEntityInspectorDrawer({
     const profile = transportProfiles.find(
       (p) => p.key === selectedTransportProfileKey,
     );
-    if (!profile) return selectedDonor;
+    if (!profile || selectedShortage.dataSource === "api") return selectedDonor;
     return buildProfileVariantForCandidate({
       shortage: selectedShortage,
       donorCandidate: selectedDonor,

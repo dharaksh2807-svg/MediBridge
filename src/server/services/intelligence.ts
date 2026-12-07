@@ -33,6 +33,7 @@ import {
   readSnapshot,
   scopeFilter,
   type ServiceContext,
+  type Tx,
 } from "./context";
 
 function groupByPair<T extends { facilityId: string; medicineId: string }>(
@@ -55,6 +56,7 @@ export async function getIntelligenceSnapshot(
   ctx: ServiceContext,
   query: IntelligenceQuery = {},
   selection: Selection = {},
+  internal: { tx?: Tx; networkSummary?: boolean } = {},
 ): Promise<IntelligenceSnapshot> {
   query = intelligenceQuerySchema.parse(query);
   selection = recalculateIntelligenceSchema.parse(selection);
@@ -62,13 +64,13 @@ export async function getIntelligenceSnapshot(
   for (const id of selection.facilityIds ?? []) requireScope(ctx.actor, id);
   const now = ctx.clock.now();
   const asOf = now.toISOString();
-  return readSnapshot(ctx, async (tx) => {
+  const load = async (tx: Tx) => {
     const [facilities, medicines] = await Promise.all([
       tx.facility.findMany({
         where: {
           id: selection.facilityIds
             ? { in: selection.facilityIds }
-            : scopeFilter(ctx, query.facilityId),
+            : internal.networkSummary ? undefined : scopeFilter(ctx, query.facilityId),
         },
         orderBy: { id: "asc" },
       }),
@@ -334,7 +336,8 @@ export async function getIntelligenceSnapshot(
       });
     }
     return result;
-  });
+  };
+  return internal.tx ? load(internal.tx) : readSnapshot(ctx, load);
 }
 
 export async function getIntelligenceCalculation(

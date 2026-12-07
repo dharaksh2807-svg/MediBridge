@@ -193,13 +193,13 @@ export function RecommendationInspector({
     setActionError(null);
   }
 
-  const canSubmit = canActorSubmitRecommendation(
+  const canSubmit = record.operationsAvailable !== false && canActorSubmitRecommendation(
     scope,
     recommendation.recipientFacilityId,
     selectedCandidate?.donorFacility.id,
   );
 
-  const canReject = canActorRejectRecommendation(
+  const canReject = record.operationsAvailable !== false && canActorRejectRecommendation(
     scope,
     recommendation.recipientFacilityId,
     selectedCandidate?.donorFacility.id,
@@ -252,6 +252,7 @@ export function RecommendationInspector({
       const res = await refreshRedistributionRecommendation({
         id: recommendation.id,
         scope,
+        previewFixtures: record.dataSource === "mock_preview",
       });
       if (res.status === "refreshed" && res.record) {
         onRecordUpdated({
@@ -284,6 +285,7 @@ export function RecommendationInspector({
     setExplanationLoading(true);
     try {
       const next = await requestRecommendationExplanation({
+        previewFixtures: record.dataSource === "mock_preview",
         recommendationId: recommendation.id,
         currentRecord: record,
       });
@@ -315,6 +317,7 @@ export function RecommendationInspector({
     try {
       const idempotencyKey = createRedistributionIdempotencyKey("redist-submit");
       const result = await submitRecommendationForApproval({
+        previewFixtures: record.dataSource === "mock_preview",
         recommendationId: recommendation.id,
         donorFacilityId: selectedCandidate.donorFacility.id,
         recipientFacilityId: recommendation.recipientFacilityId,
@@ -372,6 +375,7 @@ export function RecommendationInspector({
     try {
       const idempotencyKey = createRedistributionIdempotencyKey("redist-reject");
       const result = await rejectRecommendationOrTransfer({
+        previewFixtures: record.dataSource === "mock_preview",
         recommendationId: recommendation.id,
         actorUserId: scope.userId,
         reason: `[${rejectCategory}] ${rejectReason.trim()}`,
@@ -1045,6 +1049,7 @@ export function RecommendationInspector({
           ) : null}
 
           {/* Post-Submission State */}
+          {record.operationsAvailable === false ? <p role="status" className="rounded-md bg-amber-50 p-3 text-sm text-amber-900">Transfer submission and persisted review actions are unavailable until Phase 4. Recommendations are advisory. {record.safety?.requiresHumanReview ? "Human review is required for missing safety evidence." : ""}</p> : null}
           {record.status === "SUBMITTED_FOR_APPROVAL" && record.submittedTransfer ? (
             <div
               className="space-y-3 rounded-lg border border-[#BBF7D0] bg-[#F0FDF4] p-4 text-xs text-[#166534]"

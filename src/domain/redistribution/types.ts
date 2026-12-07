@@ -190,6 +190,7 @@ export interface ConfirmedInboundLine {
   readonly remainingQuantity: Quantity;
   readonly expectedArrivalAt: ISODateTime;
   readonly isConfirmed: boolean;
+  readonly expiryDate?: ISODate;
 }
 
 /**
@@ -254,6 +255,8 @@ export interface RecipientRequirementInput {
   readonly medicine: MedicineSpecification;
   /** Current usable on-hand stock at recipient (non-expired, non-reserved, non-quarantined). */
   readonly currentUsableStock: Quantity;
+  /** Production snapshots carry authoritative FEFO buckets, including an empty inventory. */
+  readonly batches?: readonly import("../forecasting").ForecastBatchBucket[];
   /** Target stock level (e.g., lead-time + review-period demand + safety stock). */
   readonly targetStockQuantity: Quantity;
   /** Configured safety stock at recipient. */

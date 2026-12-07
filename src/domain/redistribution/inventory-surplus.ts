@@ -34,6 +34,8 @@ import type {
   StructuredRejection,
 } from "./types";
 
+import { projectDailyInventory } from "../forecasting";
+
 const MS_PER_DAY = 86_400_000;
 
 export function extractUtcIsoDate(isoDateTime: string): ISODate {
@@ -77,6 +79,47 @@ export function isValidBatchBuckets(batch: DonorBatchInput): boolean {
       batch.expiredQuantity <=
     batch.physicalQuantity
   );
+}
+
+/** Reuses the batch-aware projector for exact arrival and donor-review horizons. */
+export function projectRedistributionStock(params: {
+  asOf: string;
+  until: string;
+  timezone: string;
+  batches: readonly import("../forecasting").ForecastBatchBucket[];
+  dailyUsage: number;
+  inbound: readonly import("./types").ConfirmedInboundLine[];
+}) {
+  const start = Date.parse(params.asOf);
+  const end = Date.parse(params.until);
+  const days = Math.max(0, Math.ceil((end - start) / MS_PER_DAY));
+  const dailyDemand = Array.from({ length: days }, (_, index) => {
+    const timestamp = new Date(Math.min(end, start + (index + 1) * MS_PER_DAY)).toISOString();
+    const previous = start + index * MS_PER_DAY;
+    return {
+      dayOffset: index + 1,
+      date: extractFacilityDateFromTimestamp(timestamp, params.timezone),
+      timestamp,
+      expectedDemand: params.dailyUsage * (Date.parse(timestamp) - previous) / MS_PER_DAY,
+    };
+  });
+  return projectDailyInventory({
+    asOf: params.asOf,
+    facilityTimezone: params.timezone,
+    usableAvailableQuantity: 0,
+    safetyStockQuantity: 0,
+    batches: params.batches,
+    dailyDemand,
+    incomingSupplies: params.inbound.filter(line => Date.parse(line.expectedArrivalAt) <= end).map(line => ({
+      referenceId: line.referenceId,
+      sourceType: line.sourceType,
+      quantity: line.remainingQuantity,
+      expectedArrivalAt: line.expectedArrivalAt,
+      expiryDate: line.expiryDate,
+      isConfirmed: line.isConfirmed,
+      provenance: "SIMULATED",
+    })),
+  });
 }
 
 export function computeAuthoritativeUsableQuantity(
@@ -503,65 +546,24 @@ export function evaluateDonorInventoryAndSurplus(
       },
     });
   } else {
-    // Daily FEFO projection over [0, reviewPeriodDays], expiring buckets when expiryDay < projectionDay.
-    const simBuckets: Array<{ qty: number; expiryDate: string | null }> =
-      fefoBatches
-        .filter((b) => b.usableAfterExternalReservations > 0)
-        .map((b) => ({
-          qty: b.usableAfterExternalReservations,
-          expiryDate: b.batch.expiryDate,
-        }));
-
-    // Day 0 inbound arriving immediately at asOf (if any).
-    const day0Inbound = donorConfirmedInboundByDay.get(0) ?? 0;
-    if (day0Inbound > 0) {
-      simBuckets.push({ qty: day0Inbound, expiryDate: null });
-    }
-
-    const donorAdu = donor.averageDailyUsage!;
-    let minStockFloat = simBuckets.reduce((s, b) => s + b.qty, 0);
-
-    for (let day = 1; day <= reviewPeriodDays; day += 1) {
-      // 1. Expire buckets whose expiryDay < projectionDay.
-      for (const bucket of simBuckets) {
-        if (
-          bucket.expiryDate !== null &&
-          bucket.expiryDate <
-            extractFacilityDateFromTimestamp(
-              new Date(asOfMs + day * MS_PER_DAY).toISOString(),
-              donor.facility.timezone,
-            )
-        ) {
-          bucket.qty = 0;
-        }
-      }
-
-      // 2. Add confirmed inbound receipts arriving on `day`.
-      const inboundQty = donorConfirmedInboundByDay.get(day) ?? 0;
-      if (inboundQty > 0) {
-        simBuckets.push({
-          qty: inboundQty,
-          expiryDate: null,
-        });
-      }
-
-      // 3. Deplete daily demand FEFO.
-      let demandRemaining = donorAdu;
-      for (const bucket of simBuckets) {
-        if (demandRemaining <= 0) break;
-        if (bucket.qty <= 0) continue;
-        const consumed = Math.min(bucket.qty, demandRemaining);
-        bucket.qty -= consumed;
-        demandRemaining -= consumed;
-      }
-
-      const endOfDayTotal = simBuckets.reduce((s, b) => s + b.qty, 0);
-      if (endOfDayTotal < minStockFloat) {
-        minStockFloat = endOfDayTotal;
-      }
-    }
-
-    minProjectedDonorStockOverHorizon = Math.max(0, Math.floor(minStockFloat));
+    const projection = projectRedistributionStock({
+      asOf,
+      until: new Date(asOfMs + reviewPeriodDays * MS_PER_DAY).toISOString(),
+      timezone: donor.facility.timezone,
+      dailyUsage: donor.averageDailyUsage!,
+      batches: fefoBatches.map(entry => ({
+        batchId: entry.batch.id,
+        expiryDate: entry.batch.expiryDate,
+        receivedAt: entry.batch.receivedAt ?? undefined,
+        qualityStatus: entry.batch.qualityStatus,
+        usableQuantity: entry.usableAfterExternalReservations,
+      })),
+      inbound: donor.confirmedInbound ?? [],
+    });
+    minProjectedDonorStockOverHorizon = Math.max(0, Math.floor(Math.min(
+      projection.openingUsableStock,
+      ...projection.dailyProjections.map(point => point.closingStock),
+    )));
   }
 
   const donorSurplusQuantity = Math.max(
@@ -724,10 +726,24 @@ export function evaluateRecipientNeedAtArrival(
       ) + inbound.remainingQuantity;
     cursorMs = inboundMs;
   }
-  const projectedStockAtArrival = Math.max(
+  let projectedStockAtArrival = Math.max(
     0,
     Math.floor(stock - (recipientAdu * (arrivalMs - cursorMs)) / MS_PER_DAY),
   );
+
+  if (recipient.batches) {
+    const projection = projectRedistributionStock({
+      asOf,
+      until: expectedArrivalAt ?? asOf,
+      timezone: recipient.facility.timezone,
+      batches: recipient.batches,
+      dailyUsage: recipientAdu,
+      inbound: recipient.confirmedInbound ?? [],
+    });
+    projectedStockAtArrival = Math.max(0, Math.floor(
+      projection.dailyProjections.at(-1)?.closingStock ?? projection.openingUsableStock,
+    ));
+  }
 
   const recipientNeedQuantity = Math.max(
     0,

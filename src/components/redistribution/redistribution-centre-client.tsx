@@ -46,7 +46,6 @@ import {
   hasActiveRedistributionFilters,
   RedistributionApiError,
 } from "./api-client";
-import { buildScopedRedistributionFallback } from "./mock-redistribution-fixtures";
 import { RecommendationInspector } from "./recommendation-inspector";
 import {
   FeasibilityStatusBadge,
@@ -120,10 +119,7 @@ export function RedistributionCentreClient({
     key: initialPayload ? requestKey : "__initial__",
     payload:
       initialPayload ??
-      buildScopedRedistributionFallback(
-        actorScope,
-        initialFilters?.facilityId ?? null,
-      ),
+      { asOf: actorScope.scenarioAsOf, currency: "INR", routingHealth: "UNAVAILABLE", recommendations: [], dataSource: "api" },
     error: null,
   }));
 

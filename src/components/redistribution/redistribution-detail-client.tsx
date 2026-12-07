@@ -1,4 +1,5 @@
 "use client";
+import { buildScopedRedistributionDetailFallback } from "./mock-redistribution-fixtures";
 
 import * as React from "react";
 import Link from "next/link";
@@ -13,7 +14,6 @@ import {
   fetchRedistributionRecommendationDetail,
   RedistributionApiError,
 } from "./api-client";
-import { buildScopedRedistributionDetailFallback } from "./mock-redistribution-fixtures";
 import { RecommendationInspector } from "./recommendation-inspector";
 import type {
   RedistributionActorScope,
@@ -22,6 +22,7 @@ import type {
 } from "./types";
 
 export interface RedistributionDetailClientProps {
+  previewFixtures?: boolean;
   recommendationId: string;
   actorScope: RedistributionActorScope;
   facilities: ShellFacilitySummary[];
@@ -31,6 +32,7 @@ export interface RedistributionDetailClientProps {
 
 export function RedistributionDetailClient({
   recommendationId,
+  previewFixtures = false,
   actorScope,
   initialDonorId = null,
   initialPayload,
@@ -38,16 +40,6 @@ export function RedistributionDetailClient({
   const [shellFacilityId, setShellFacilityId] = React.useState<string | null>(
     null,
   );
-
-  const initialFallback = React.useMemo(() => {
-    if (initialPayload) return { kind: "ok" as const, payload: initialPayload };
-    const res = buildScopedRedistributionDetailFallback(
-      recommendationId,
-      actorScope,
-    );
-    if (res.outcome === "ok") return { kind: "ok" as const, payload: res.payload };
-    return { kind: res.outcome };
-  }, [initialPayload, recommendationId, actorScope]);
 
   const [refreshTick, setRefreshTick] = React.useState(0);
   const requestKey = `${recommendationId}:${refreshTick}`;
@@ -63,22 +55,8 @@ export function RedistributionDetailClient({
     } | null;
   }>(() => ({
     key: initialPayload ? requestKey : "__initial__",
-    payload: initialFallback.kind === "ok" ? initialFallback.payload : null,
-    error:
-      initialFallback.kind === "forbidden"
-        ? {
-            kind: "forbidden",
-            code: "FORBIDDEN",
-            message:
-              "Your active facility scope does not include this recommendation's recipient or candidate donor facilities.",
-          }
-        : initialFallback.kind === "not_found"
-          ? {
-              kind: "not_found",
-              code: "NOT_FOUND",
-              message: `Recommendation ${recommendationId} was not found.`,
-            }
-          : null,
+    payload: initialPayload ?? null,
+    error: previewFixtures && buildScopedRedistributionDetailFallback(recommendationId, actorScope).outcome === "forbidden" ? { kind: "forbidden", code: "FORBIDDEN", message: "Facility access denied." } : null,
   }));
 
   const payload = detailState.payload;

@@ -104,6 +104,7 @@ export function filterMapFacilities(
 
 export interface LogisticsMapWorkspaceProps {
   initialFacilities?: FacilityDTO[];
+  previewFixtures?: boolean;
   actorScope: LogisticsMapActorScope;
   initialQueryFacilityId?: string | null;
   initialRecipientFacilityId?: string | null;
@@ -117,6 +118,7 @@ export interface LogisticsMapWorkspaceProps {
 
 export function LogisticsMapWorkspace({
   initialFacilities,
+  previewFixtures = false,
   actorScope,
   initialQueryFacilityId = null,
   initialRecipientFacilityId = null,
@@ -129,10 +131,9 @@ export function LogisticsMapWorkspace({
   const { activeFacilityId, withShellParams } = useShell();
 
   const [payload, setPayload] = React.useState<LogisticsNetworkPayload>(() =>
-    buildScopedLogisticsNetworkFallback({
-      scope: actorScope,
-      liveFacilities: initialFacilities,
-    }),
+    previewFixtures ? buildScopedLogisticsNetworkFallback({ scope: actorScope, liveFacilities: initialFacilities }) : {
+      asOf: actorScope.scenarioAsOf, currency: "INR", facilities: [], shortages: [], corridors: [], activeTransfers: [], transportProfiles: [], routingHealth: "UNAVAILABLE", dataSource: "api", endpointStatusNote: "Loading database-backed logistics.",
+    },
   );
 
   const [apiError, setApiError] = React.useState<LogisticsApiError | null>(null);
@@ -241,20 +242,20 @@ export function LogisticsMapWorkspace({
     try {
       setApiError(null);
       const next = await fetchLogisticsNetworkSnapshot({
+        previewFixtures,
         scope: actorScope,
         liveFacilities: initialFacilities,
       });
       setPayload(next);
     } catch (err) {
-      if (err instanceof LogisticsApiError) {
-        setApiError(err);
-      }
+      setApiError(err instanceof LogisticsApiError ? err : new LogisticsApiError(503, "NETWORK_UNAVAILABLE", "Logistics service is unavailable."));
     }
-  }, [actorScope, initialFacilities]);
+  }, [actorScope, initialFacilities, previewFixtures]);
 
   React.useEffect(() => {
     let active = true;
     fetchLogisticsNetworkSnapshot({
+      previewFixtures,
       scope: actorScope,
       liveFacilities: initialFacilities,
     })
@@ -265,28 +266,26 @@ export function LogisticsMapWorkspace({
       })
       .catch((err) => {
         if (!active) return;
-        if (err instanceof LogisticsApiError) {
-          setApiError(err);
-        }
+        setApiError(err instanceof LogisticsApiError ? err : new LogisticsApiError(503, "NETWORK_UNAVAILABLE", "Logistics service is unavailable."));
       });
 
     return () => {
       active = false;
     };
-  }, [actorScope, initialFacilities]);
+  }, [actorScope, initialFacilities, previewFixtures]);
 
   // Apply optional adapter-preview transform for provider/simulated/unavailable QA inspection
   const shortagesWithPreview = React.useMemo(
     () =>
       payload.shortages.map((item) => {
-        const previewed = applyAdapterPreviewMode(item, adapterPreview);
+        const previewed = payload.dataSource === "api" ? item : applyAdapterPreviewMode(item, adapterPreview);
         if (!filters.feasibleDonorsOnly) return previewed;
         return {
           ...previewed,
           candidates: previewed.candidates.filter((c) => c.candidate.feasible),
         };
       }),
-    [payload.shortages, adapterPreview, filters.feasibleDonorsOnly],
+    [payload.shortages, payload.dataSource, adapterPreview, filters.feasibleDonorsOnly],
   );
 
   const selectedShortage = React.useMemo(
@@ -321,7 +320,7 @@ export function LogisticsMapWorkspace({
     const profile = payload.transportProfiles.find(
       (p) => p.key === selectedTransportProfileKey,
     );
-    if (!profile) return selectedDonorBase;
+    if (!profile || payload.dataSource === "api") return selectedDonorBase;
     return buildProfileVariantForCandidate({
       shortage: selectedShortage,
       donorCandidate: selectedDonorBase,
@@ -332,6 +331,7 @@ export function LogisticsMapWorkspace({
     selectedDonorBase,
     selectedTransportProfileKey,
     payload.transportProfiles,
+    payload.dataSource,
   ]);
 
   // Note: when global facility filter is active in header, keep donor/recipient pair visible if active
@@ -446,13 +446,18 @@ export function LogisticsMapWorkspace({
     )?.facility;
     if (!origin || !dest || origin.id === dest.id) return;
 
-    const result = await evaluateCorridorRoute({ origin, destination: dest });
-    setAdHocCorridor(result);
+    try {
+      const result = await evaluateCorridorRoute({ origin, destination: dest, previewFixtures });
+      setAdHocCorridor(result);
+    } catch (error) {
+      setApiError(error instanceof LogisticsApiError ? error : new LogisticsApiError(503, "NETWORK_UNAVAILABLE", "Route service is unavailable."));
+      return;
+    }
     setSelectedFacilityId(origin.id);
     setInspectorTab("facility");
-  }, [payload.facilities, adHocOriginId, adHocDestId]);
+  }, [payload.facilities, adHocOriginId, adHocDestId, previewFixtures]);
 
-  if (apiError && (apiError.status === 401 || apiError.status === 403)) {
+  if (apiError) {
     return (
       <div className="mx-auto max-w-4xl p-6">
         <ErrorState
@@ -575,6 +580,7 @@ export function LogisticsMapWorkspace({
                 Routing Source:
               </label>
               <select
+                disabled={!previewFixtures}
                 id="adapter-preview-select"
                 value={adapterPreview}
                 onChange={(e) =>
@@ -583,7 +589,7 @@ export function LogisticsMapWorkspace({
                 className="rounded-md border border-[#CBD5E1] bg-white px-2.5 py-1.5 text-xs text-[#0F172A] focus:border-[#2563EB] focus:outline-none"
               >
                 <option value="SIMULATED_FALLBACK">
-                  Simulated Fixtures (Default)
+                  {previewFixtures ? "Simulated Fixtures (Default)" : "Server routing provenance"}
                 </option>
                 <option value="MOCK_PROVIDER_COMPARISON">
                   Mock OSRM Contract Preview

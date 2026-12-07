@@ -262,7 +262,7 @@ describe("Phase 3F Redistribution Contracts, Filtering & RBAC Boundaries", () =>
       }),
     );
 
-    const fallbackList = await fetchRedistributionRecommendations({
+    const fallbackList = await fetchRedistributionRecommendations({ previewFixtures: true,
       scope: ADMIN_SCOPE,
       fetchImpl: mockFetch404Unmounted,
     });
@@ -282,7 +282,7 @@ describe("Phase 3F Redistribution Contracts, Filtering & RBAC Boundaries", () =>
       ),
     );
     await expect(
-      fetchRedistributionRecommendations({
+      fetchRedistributionRecommendations({ previewFixtures: true,
         scope: ADMIN_SCOPE,
         fetchImpl: mockFetch403,
       }),
@@ -301,7 +301,7 @@ describe("Phase 3F Redistribution Contracts, Filtering & RBAC Boundaries", () =>
       ),
     );
     await expect(
-      fetchRedistributionRecommendationDetail({
+      fetchRedistributionRecommendationDetail({ previewFixtures: true,
         id: REDISTRIBUTION_RECOMMENDATION_IDS["REC-FLAGSHIP-DEMO"],
         scope: ADMIN_SCOPE,
         fetchImpl: mockFetchMounted404,
@@ -322,7 +322,7 @@ describe("Phase 3F Redistribution Contracts, Filtering & RBAC Boundaries", () =>
       .fn()
       .mockResolvedValue(new Response("", { status: 404 }));
 
-    const previewRes = await submitRecommendationForApproval({
+    const previewRes = await submitRecommendationForApproval({ previewFixtures: true,
       recommendationId: REDISTRIBUTION_RECOMMENDATION_IDS["REC-FLAGSHIP-DEMO"],
       donorFacilityId: REDISTRIBUTION_FACILITY_IDS["DEMO-B"],
       recipientFacilityId: REDISTRIBUTION_FACILITY_IDS["DEMO-A"],
@@ -383,7 +383,7 @@ describe("Phase 3F Redistribution Contracts, Filtering & RBAC Boundaries", () =>
         ),
       );
 
-    const liveRes = await submitRecommendationForApproval({
+    const liveRes = await submitRecommendationForApproval({ previewFixtures: true,
       recommendationId: REDISTRIBUTION_RECOMMENDATION_IDS["REC-FLAGSHIP-DEMO"],
       donorFacilityId: REDISTRIBUTION_FACILITY_IDS["DEMO-B"],
       recipientFacilityId: REDISTRIBUTION_FACILITY_IDS["DEMO-A"],
@@ -416,7 +416,7 @@ describe("Phase 3F Redistribution Contracts, Filtering & RBAC Boundaries", () =>
     expect(explanation.provider).toBe("UNAVAILABLE");
     expect(explanation.text).toContain("DEMO-B");
 
-    const rej = await rejectRecommendationOrTransfer({
+    const rej = await rejectRecommendationOrTransfer({ previewFixtures: true,
       recommendationId: flagship.recommendation.id,
       actorUserId: "user-admin",
       reason: "Direct procurement contracted",
@@ -465,7 +465,7 @@ describe("Phase 3F Redistribution UI Rendering (All 15 Dimensions)", () => {
     if (expiryCase.outcome !== "ok") return;
 
     const html = renderWithShell(
-      React.createElement(RedistributionDetailClient, {
+      React.createElement(RedistributionDetailClient, { previewFixtures: true,
         recommendationId: REDISTRIBUTION_RECOMMENDATION_IDS["REC-SCN03-M03"],
         actorScope: ADMIN_SCOPE,
         facilities: TEST_FACILITIES,
@@ -509,7 +509,7 @@ describe("Phase 3F Redistribution UI Rendering (All 15 Dimensions)", () => {
     expect(deniedDetail.outcome).toBe("forbidden");
 
     const forbiddenHtml = renderWithShell(
-      React.createElement(RedistributionDetailClient, {
+      React.createElement(RedistributionDetailClient, { previewFixtures: true,
         recommendationId: REDISTRIBUTION_RECOMMENDATION_IDS["REC-SCN06-M07"],
         actorScope: auditorScope,
         facilities: TEST_FACILITIES.slice(0, 1),
