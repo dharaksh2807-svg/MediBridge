@@ -404,38 +404,72 @@ export function ProcurementCentreClient({
   );
 
   async function handleGenerateRecommendations() {
-    const targetFacilityId =
-      shellFacilityId ??
-      facilities[0]?.id ??
-      actorScope.facilityIds[0] ??
-      null;
-    if (!targetFacilityId || !canGenerate) return;
+    const targetFacilityIds = shellFacilityId
+      ? [shellFacilityId]
+      : facilities
+          .filter((f) => canActorGenerateRecommendations(actorScope, f.id))
+          .map((f) => f.id);
+    if (targetFacilityIds.length === 0 || !canGenerate) return;
     setGenerating(true);
     setGenerateBanner(null);
 
     try {
-      const generated = await generateProcurementRecommendations({
-        scope: actorScope,
-        facilityId: targetFacilityId,
-        medicineIds: medicineFilter ? [medicineFilter] : undefined,
-        allowPreviewFallback,
-      });
-      setState((prev) => ({
-        ...prev,
-        recPayload: generated,
-      }));
-      setGenerateBanner({
-        tone: generated.dataSource === "api" ? "caution" : "warning",
-        title:
-          generated.dataSource === "api"
-            ? "Procurement Recommendations Generated"
-            : "Recommendation Generation Preview",
-        message:
-          generated.dataSource === "api"
-            ? `Refreshed ${generated.recommendations.length} deterministic replenishment recommendations.`
-            : generated.endpointStatusNote ??
-              "POST /api/v1/procurement/recommendations/generate is awaiting backend mount.",
-      });
+      const results = await Promise.all(
+        targetFacilityIds.map((fid) =>
+          generateProcurementRecommendations({
+            scope: actorScope,
+            facilityId: fid,
+            medicineIds: medicineFilter ? [medicineFilter] : undefined,
+            allowPreviewFallback,
+          }),
+        ),
+      );
+
+      if (shellFacilityId && results[0]) {
+        const generated = results[0];
+        setState((prev) => ({
+          ...prev,
+          recPayload: generated,
+        }));
+        setGenerateBanner({
+          tone: generated.dataSource === "api" ? "caution" : "warning",
+          title:
+            generated.dataSource === "api"
+              ? "Procurement Recommendations Generated"
+              : "Recommendation Generation Preview",
+          message:
+            generated.dataSource === "api"
+              ? `Refreshed ${generated.recommendations.length} deterministic replenishment recommendations.`
+              : generated.endpointStatusNote ??
+                "POST /api/v1/procurement/recommendations/generate is awaiting backend mount.",
+        });
+      } else {
+        const refreshed = await fetchProcurementRecommendations({
+          scope: actorScope,
+          facilityId: shellFacilityId,
+          allowPreviewFallback,
+        });
+        setState((prev) => ({
+          ...prev,
+          recPayload: refreshed,
+        }));
+        const totalGenerated = results.reduce(
+          (sum, r) => sum + r.recommendations.length,
+          0,
+        );
+        setGenerateBanner({
+          tone: refreshed.dataSource === "api" ? "caution" : "warning",
+          title:
+            refreshed.dataSource === "api"
+              ? "Procurement Recommendations Generated"
+              : "Recommendation Generation Preview",
+          message:
+            refreshed.dataSource === "api"
+              ? `Refreshed ${refreshed.recommendations.length} network replenishment recommendations across ${targetFacilitiesCount(targetFacilityIds)} authorised facilities (${totalGenerated} recalculated).`
+              : refreshed.endpointStatusNote ??
+                "POST /api/v1/procurement/recommendations/generate is awaiting backend mount.",
+        });
+      }
     } catch (error) {
       if (error instanceof ProcurementApiError) {
         setGenerateBanner({
@@ -447,6 +481,10 @@ export function ProcurementCentreClient({
     } finally {
       setGenerating(false);
     }
+  }
+
+  function targetFacilitiesCount(ids: string[]) {
+    return ids.length;
   }
 
   function handleExportCsv() {
@@ -637,7 +675,11 @@ export function ProcurementCentreClient({
                 {r.medicine.unitOfMeasure}
               </span>
               <p className="text-[11px] text-[#475569]">
-                Order by {formatUtcDateOnly(r.suggestedProcurementDate)}
+                {r.suggestedProcurementDate
+                  ? `Order by ${formatUtcDateOnly(r.suggestedProcurementDate)}`
+                  : r.recommendation.suggestedOrderQuantity === 0
+                    ? "No order needed"
+                    : "Schedule pending"}
               </p>
             </div>
           ),
@@ -672,7 +714,7 @@ export function ProcurementCentreClient({
             <div className="flex flex-col items-start gap-1.5">
               <RecommendationReviewBadge status={r.reviewStatus} compact />
               <Link
-                href={withShellParams(`/procurement/${r.id}`)}
+                href={withShellParams(`/procurement/${r.id}?kind=recommendation`)}
                 onClick={(e) => e.stopPropagation()}
                 className="inline-flex items-center gap-1 text-xs font-medium text-[#2563EB] hover:underline"
               >
@@ -696,7 +738,7 @@ export function ProcurementCentreClient({
         sortValue: (o) => o.code,
         renderCell: (o) => (
           <Link
-            href={withShellParams(`/procurement/${o.order.id}`)}
+            href={withShellParams(`/procurement/${o.order.id}?kind=po`)}
             className="font-semibold text-[#2563EB] hover:underline"
           >
             {o.code}
@@ -810,7 +852,7 @@ export function ProcurementCentreClient({
         align: "right",
         renderCell: (o) => (
           <Button variant="outline" size="xs" asChild>
-            <Link href={withShellParams(`/procurement/${o.order.id}`)}>
+            <Link href={withShellParams(`/procurement/${o.order.id}?kind=po`)}>
               <span>Track / Manage</span>
               <ArrowUpRight className="size-3" aria-hidden="true" />
             </Link>
@@ -1124,7 +1166,7 @@ export function ProcurementCentreClient({
                       Click any row above to inspect calculation or open{" "}
                       <Link
                         href={withShellParams(
-                          `/procurement/${activeRecommendation.id}`,
+                          `/procurement/${activeRecommendation.id}?kind=recommendation`,
                         )}
                         className="font-medium text-[#2563EB] hover:underline"
                       >

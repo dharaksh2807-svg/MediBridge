@@ -72,7 +72,7 @@ export function AppHeader({ onSignOut }: { onSignOut?: () => void }) {
       </div>
 
       {/* Center: Global Search Trigger */}
-      <div className="hidden sm:flex sm:flex-1 sm:justify-center sm:max-w-sm lg:max-w-md">
+      <div className="hidden sm:flex sm:flex-1 sm:justify-center sm:max-w-xs lg:max-w-sm">
         <GlobalSearchTrigger className="w-full" />
       </div>
 

@@ -469,7 +469,7 @@ export function ExpiryWorkspace({
       header: "Batch & Medicine",
       sortable: true,
       sortValue: (row) => `${row.canonicalCode}-${row.batchNumber}`,
-      minWidthClass: "min-w-[230px]",
+      minWidthClass: "min-w-[145px]",
       renderCell: (row) => (
         <div className="space-y-1">
           <div className="flex flex-wrap items-center gap-1.5">
@@ -508,7 +508,7 @@ export function ExpiryWorkspace({
           >
             {row.facilityCode}
           </Link>
-          <p className="max-w-[170px] truncate text-[11px] text-[#475569]">
+          <p className="max-w-[85px] truncate text-[11px] text-[#475569]">
             {row.facilityName}
           </p>
         </div>
@@ -562,7 +562,6 @@ export function ExpiryWorkspace({
       numeric: true,
       sortable: true,
       sortValue: (row) => row.potentiallyUnusedQuantity ?? -1,
-      minWidthClass: "min-w-[170px]",
       renderCell: (row) => {
         if (row.potentiallyUnusedQuantity === null) {
           return (
@@ -598,7 +597,7 @@ export function ExpiryWorkspace({
               </span>
             </div>
             <div
-              className="ml-auto h-1.5 w-24 overflow-hidden rounded-full bg-[#E2E8F0]"
+              className="ml-auto h-1.5 w-16 overflow-hidden rounded-full bg-[#E2E8F0]"
               aria-hidden="true"
             >
               <div
@@ -624,6 +623,7 @@ export function ExpiryWorkspace({
       align: "right",
       numeric: true,
       sortable: true,
+      defaultHidden: true,
       sortValue: (row) => row.estimatedWastageCostMinor ?? -1,
       renderCell: (row) => (
         <div className="space-y-1 text-right">
@@ -644,7 +644,7 @@ export function ExpiryWorkspace({
     {
       id: "recipients",
       header: "Potential Recipient Facilities",
-      minWidthClass: "min-w-[230px]",
+      minWidthClass: "min-w-[140px]",
       renderCell: (row) => {
         if (row.potentialRecipients.length === 0) {
           return (
@@ -837,7 +837,7 @@ export function ExpiryWorkspace({
                   value={summary.potentiallyUnusedUnits ?? "Unavailable"}
                   unit="unused est."
                   tone={tone}
-                  statusLabel={`${summary.batchCount} batches · ${formatMinorCurrency(summary.estimatedWastageCostMinor, summary.currency)}`}
+                  statusLabel={`${summary.batchCount} ${summary.batchCount === 1 ? "batch" : "batches"} · ${formatMinorCurrency(summary.estimatedWastageCostMinor, summary.currency)}`}
                   provenance="ESTIMATED"
                   icon={CalendarClock}
                 />
@@ -1055,7 +1055,7 @@ export function ExpiryWorkspace({
             <CardFooter>
               <span className="inline-flex items-center gap-1">
                 <FlaskConical className="size-3.5 text-[#1E40AF]" aria-hidden="true" />
-                Synthetic INR unit prices (`CONFIGURED_SIMULATION`)
+                Synthetic INR unit prices (CONFIGURED_SIMULATION)
               </span>
             </CardFooter>
           </Card>

@@ -49,11 +49,13 @@ import {
   fetchFacilityLedgerFromApi,
   resolveFacilityDetail,
 } from "./mock-facilities-data";
+import { fetchLiveFacilityDetailPatch } from "./live-hydration";
 import { ShellSyncBridge, type ShellBridgeState } from "./shell-sync-bridge";
 import type {
   FacilityDTO,
   FacilityExpiryAlert,
   FacilityMedicineStockRow,
+  FacilityOperationalDetail,
   FacilityShortageAlert,
   FacilityTransferRow,
   LedgerEntryDTO,
@@ -118,6 +120,12 @@ export function FacilityDetailView({
     null,
   );
   const [ledgerLiveSource, setLedgerLiveSource] = React.useState(false);
+  const [livePatch, setLivePatch] = React.useState<Partial<
+    Pick<
+      FacilityOperationalDetail,
+      "summary" | "stockSummary" | "activeShortages" | "expiryAlerts" | "transfers"
+    >
+  > | null>(null);
 
   const handleShellSync = React.useCallback((_state: ShellBridgeState) => {
     void _state;
@@ -159,23 +167,36 @@ export function FacilityDetailView({
     }
   }, []);
 
-  // Fetch real ledger rows via approved endpoint when facility is in user scope
+  // Fetch real ledger rows and live operational intelligence when facility is in user scope
   React.useEffect(() => {
     if (!detail || !detail.summary.isInUserScope) return;
     let active = true;
-    async function loadLedger() {
-      const res = await fetchFacilityLedgerFromApi(detail!.summary.facility.id);
+    const facId = detail.summary.facility.id;
+    const facCode = detail.summary.facility.code;
+    async function loadLiveOperationalData() {
+      const [ledgerRes, patch] = await Promise.all([
+        fetchFacilityLedgerFromApi(facId),
+        fetchLiveFacilityDetailPatch({
+          facilityId: facId,
+          facilityCode: facCode,
+          baseDetail: detail!,
+          principalScope,
+        }),
+      ]);
       if (!active) return;
-      if (res.live && !res.forbidden && res.entries) {
-        setLiveLedger(res.entries);
+      if (ledgerRes.live && !ledgerRes.forbidden && ledgerRes.entries) {
+        setLiveLedger(ledgerRes.entries);
         setLedgerLiveSource(true);
       }
+      if (patch) {
+        setLivePatch(patch);
+      }
     }
-    void loadLedger();
+    void loadLiveOperationalData();
     return () => {
       active = false;
     };
-  }, [detail]);
+  }, [detail, principalScope]);
 
   if (!detail) {
     return (
@@ -201,15 +222,13 @@ export function FacilityDetailView({
     );
   }
 
-  const {
-    summary,
-    stockSummary,
-    activeShortages,
-    expiryAlerts,
-    consumptionSeries,
-    transfers,
-    recentLedger,
-  } = detail;
+  const summary = livePatch?.summary ?? detail.summary;
+  const stockSummary = livePatch?.stockSummary ?? detail.stockSummary;
+  const activeShortages = livePatch?.activeShortages ?? detail.activeShortages;
+  const expiryAlerts = livePatch?.expiryAlerts ?? detail.expiryAlerts;
+  const consumptionSeries = detail.consumptionSeries;
+  const transfers = livePatch?.transfers ?? detail.transfers;
+  const recentLedger = detail.recentLedger;
   const { facility } = summary;
   const displayLedger = liveLedger ?? recentLedger;
 
@@ -613,27 +632,27 @@ export function FacilityDetailView({
     {
       id: "stock",
       label: "Medicine Stock Summary",
-      count: stockSummary.length,
+      count: summary.isInUserScope ? stockSummary.length : undefined,
     },
     {
       id: "shortages",
       label: "Active Shortages",
-      count: activeShortages.length,
+      count: summary.isInUserScope ? activeShortages.length : undefined,
     },
     {
       id: "expiry",
       label: "Expiry Alerts",
-      count: expiryAlerts.length,
+      count: summary.isInUserScope ? expiryAlerts.length : undefined,
     },
     {
       id: "consumption",
       label: "Consumption History",
-      count: consumptionSeries.length,
+      count: summary.isInUserScope ? consumptionSeries.length : undefined,
     },
     {
       id: "transfers",
       label: "Transfers",
-      count: transfers.length,
+      count: summary.isInUserScope ? transfers.length : undefined,
     },
   ];
 
@@ -645,7 +664,11 @@ export function FacilityDetailView({
       badge={
         <div className="flex flex-wrap items-center gap-1.5">
           <FacilityTypeBadge type={facility.type} />
-          <FacilityHealthBadge status={summary.healthStatus} />
+          {summary.isInUserScope ? (
+            <FacilityHealthBadge status={summary.healthStatus} />
+          ) : (
+            <StatusBadge tone="caution" label="Scope Restricted" compact />
+          )}
           {summary.isInUserScope ? (
             <StatusBadge tone="ai" label="Assigned Scope" />
           ) : (
@@ -694,11 +717,11 @@ export function FacilityDetailView({
       <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
         <KpiStatCard
           label="Stocked Medicines"
-          value={summary.stockedMedicineCount}
+          value={summary.isInUserScope ? summary.stockedMedicineCount : "Restricted"}
           sublabel={
             summary.isInUserScope
               ? `${summary.totalUsableUnits.toLocaleString()} usable units`
-              : "Network catalogue summary"
+              : "Authorised facility scope required"
           }
           tone="neutral"
           provenance="VERIFIED"
@@ -706,50 +729,74 @@ export function FacilityDetailView({
         />
         <KpiStatCard
           label="Active Shortages"
-          value={summary.criticalShortageCount + summary.highShortageCount}
+          value={
+            summary.isInUserScope
+              ? summary.criticalShortageCount + summary.highShortageCount
+              : "Restricted"
+          }
           statusLabel={
-            summary.criticalShortageCount > 0
-              ? `${summary.criticalShortageCount} Critical Imminent`
-              : summary.highShortageCount > 0
-                ? `${summary.highShortageCount} High Risk`
-                : "Thresholds Met"
+            !summary.isInUserScope
+              ? "Scope Restricted"
+              : summary.criticalShortageCount > 0
+                ? `${summary.criticalShortageCount} Critical Imminent`
+                : summary.highShortageCount > 0
+                  ? `${summary.highShortageCount} High Risk`
+                  : "Thresholds Met"
           }
           tone={
-            summary.criticalShortageCount > 0
-              ? "critical"
-              : summary.highShortageCount > 0
-                ? "warning"
-                : "healthy"
+            !summary.isInUserScope
+              ? "neutral"
+              : summary.criticalShortageCount > 0
+                ? "critical"
+                : summary.highShortageCount > 0
+                  ? "warning"
+                  : "healthy"
           }
           provenance="ESTIMATED"
           icon={ShieldAlert}
         />
         <KpiStatCard
           label="Expiry Alerts (≤30d)"
-          value={summary.expiringBatchCount + summary.expiredBatchCount}
+          value={
+            summary.isInUserScope
+              ? summary.expiringBatchCount + summary.expiredBatchCount
+              : "Restricted"
+          }
           statusLabel={
-            summary.expiredBatchCount > 0
-              ? `${summary.expiredBatchCount} Expired · ${summary.expiringBatchCount} Near`
-              : summary.expiringBatchCount > 0
-                ? `${summary.expiringBatchCount} Batches Expiring`
-                : "No Near-Term Expiry"
+            !summary.isInUserScope
+              ? "Scope Restricted"
+              : summary.expiredBatchCount > 0
+                ? `${summary.expiredBatchCount} Expired · ${summary.expiringBatchCount} Near`
+                : summary.expiringBatchCount > 0
+                  ? `${summary.expiringBatchCount} Batches Expiring`
+                  : "No Near-Term Expiry"
           }
           tone={
-            summary.expiredBatchCount > 0
-              ? "critical"
-              : summary.expiringBatchCount > 0
-                ? "warning"
-                : "healthy"
+            !summary.isInUserScope
+              ? "neutral"
+              : summary.expiredBatchCount > 0
+                ? "critical"
+                : summary.expiringBatchCount > 0
+                  ? "warning"
+                  : "healthy"
           }
           provenance="ESTIMATED"
           icon={CalendarClock}
         />
         <KpiStatCard
           label="Donor Surplus & Transfers"
-          value={summary.surplusTotalUnits}
-          unit="units"
-          statusLabel={`${summary.pendingIncomingCount} in · ${summary.pendingOutgoingCount} out`}
-          tone={summary.surplusTotalUnits > 0 ? "surplus" : "neutral"}
+          value={summary.isInUserScope ? summary.surplusTotalUnits : "Restricted"}
+          unit={summary.isInUserScope ? "units" : undefined}
+          statusLabel={
+            summary.isInUserScope
+              ? `${summary.pendingIncomingCount} in · ${summary.pendingOutgoingCount} out`
+              : "Scope Restricted"
+          }
+          tone={
+            summary.isInUserScope && summary.surplusTotalUnits > 0
+              ? "surplus"
+              : "neutral"
+          }
           provenance="ESTIMATED"
           icon={ArrowLeftRight}
         />

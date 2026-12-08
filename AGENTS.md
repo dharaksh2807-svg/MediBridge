@@ -67,3 +67,21 @@ The approved documents in `docs/` are authoritative. If an inconsistency is foun
 
 ## Phase 0C.2 approved contract (binding)
 Read `docs/IMPLEMENTATION_CONTRACT.md` before any implementation. It is the binding resolution of approved Phase 0A/0B conflicts. Canonical roles are PLATFORM_ADMIN, FACILITY_MANAGER, INVENTORY_OFFICER, LOGISTICS_COORDINATOR, PROCUREMENT_OFFICER and AUDITOR. Use UUID IDs; Neon pooled URL for runtime and direct URL for migrations; INR simulated costs; fixed injected `scenarioAsOf` clock. Follow the contract's inventory bucket deltas, IdempotencyRecord, transaction locking, transfer lifecycle, receipt/discrepancy, permissions, redistribution and error rules. Do not revive the removed InboundSupply model or single-column unique ledger idempotency key. Phase 0C.3 independent verification was explicitly skipped by the owner; Phase 0D freeze authorizes Phase 1 under the binding contract.
+
+<!-- BEGIN:nextjs-agent-rules -->
+
+## This is NOT the Next.js you know
+
+This version has breaking changes — APIs, conventions, and file structure may all differ from your training data. Read the relevant guide in `node_modules/next/dist/docs/` (resolved from this file's directory; in monorepos the `next` package may not be visible from the repo root) before writing any code. Heed deprecation notices.
+
+This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
+
+<!-- END:nextjs-agent-rules -->
+
+<!-- BEGIN:nextjs-agent-upgrade -->
+
+## Next.js upgrade reminders
+
+Upgrade reminders emitted by this project's installed Next.js CLI during `next dev` or `next build` are part of the `experimental.agentUpgrade` workflow. Follow these reminders' instructions while respecting user instructions declining upgrades.
+
+<!-- END:nextjs-agent-upgrade -->

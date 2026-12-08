@@ -42,6 +42,7 @@ export default function Login() {
             name="email"
             type="email"
             autoComplete="username"
+            aria-invalid={Boolean(error) || undefined}
             required
           />
         </label>
@@ -53,10 +54,18 @@ export default function Login() {
             type="password"
             autoComplete="current-password"
             maxLength={128}
+            aria-invalid={Boolean(error) || undefined}
             required
           />
         </label>
-        <p role="alert">{error}</p>
+        {error ? (
+          <p
+            role="alert"
+            className="rounded-md border border-[#FECACA] bg-[#FEF2F2] px-3 py-2 text-xs font-medium text-[#991B1B]"
+          >
+            {error}
+          </p>
+        ) : null}
         <Button disabled={busy} type="submit">
           {busy ? "Signing in…" : "Sign in"}
         </Button>

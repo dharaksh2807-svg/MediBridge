@@ -229,11 +229,11 @@ export function RedistributionImpactCharts({
             <ChartSkeleton heightClass="h-52" />
           ) : (
             <div
-              className="h-52 w-full"
+              className="h-52 w-full min-w-0"
               role="img"
               aria-label="Grouped bar chart comparing before and after days of supply for recipient and donor"
             >
-              <ResponsiveContainer width="100%" height="100%">
+              <ResponsiveContainer width="100%" height={208} minWidth={0}>
                 <BarChart data={coverData} margin={{ top: 10, right: 16, left: 0, bottom: 4 }}>
                   <CartesianGrid stroke="#E2E8F0" strokeDasharray="3 3" vertical={false} />
                   <XAxis dataKey="facility" tick={{ fontSize: 11, fill: "#475569" }} />
@@ -327,11 +327,11 @@ export function RedistributionImpactCharts({
             <ChartSkeleton heightClass="h-52" />
           ) : (
             <div
-              className="h-52 w-full"
+              className="h-52 w-full min-w-0"
               role="img"
               aria-label="Bar chart comparing candidate donor ETAs against the delivery deadline"
             >
-              <ResponsiveContainer width="100%" height="100%">
+              <ResponsiveContainer width="100%" height={208} minWidth={0}>
                 <BarChart data={etaData} margin={{ top: 10, right: 16, left: 0, bottom: 4 }}>
                   <CartesianGrid stroke="#E2E8F0" strokeDasharray="3 3" vertical={false} />
                   <XAxis dataKey="donor" tick={{ fontSize: 11, fill: "#475569" }} />

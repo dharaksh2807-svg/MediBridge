@@ -37,6 +37,11 @@ import {
 } from "./facility-badges";
 import { FacilityNetworkPlot } from "./facility-network-plot";
 import {
+  applyLiveHealthToRecord,
+  fetchExecutiveDirectoryHealth,
+  type DirectoryLiveMetricsMap,
+} from "./live-hydration";
+import {
   FALLBACK_FACILITIES,
   fetchFacilitiesDirectoryFromApi,
   mergeFacilitiesWithMetrics,
@@ -108,6 +113,8 @@ export function FacilityDirectoryView({
         : FALLBACK_FACILITIES,
   );
   const [apiLive, setApiLive] = React.useState(Boolean(initialFacilities?.length));
+  const [liveHealthMap, setLiveHealthMap] =
+    React.useState<DirectoryLiveMetricsMap | null>(null);
   const [isLoading, setIsLoading] = React.useState(false);
 
   const [searchQuery, setSearchQuery] = React.useState(initialQuery);
@@ -135,10 +142,16 @@ export function FacilityDirectoryView({
       if (!initialFacilities || initialFacilities.length === 0) {
         setIsLoading(true);
       }
-      const result = await fetchFacilitiesDirectoryFromApi();
+      const [result, liveHealth] = await Promise.all([
+        fetchFacilitiesDirectoryFromApi(),
+        fetchExecutiveDirectoryHealth(),
+      ]);
       if (!active) return;
       setLiveFacilities(result.facilities);
       setApiLive(result.live);
+      if (liveHealth) {
+        setLiveHealthMap(liveHealth);
+      }
       setIsLoading(false);
     }
     void loadDirectory();
@@ -147,10 +160,16 @@ export function FacilityDirectoryView({
     };
   }, [initialFacilities]);
 
-  const records = React.useMemo(
-    () => mergeFacilitiesWithMetrics(liveFacilities, principalScope),
-    [liveFacilities, principalScope],
-  );
+  const records = React.useMemo(() => {
+    const merged = mergeFacilitiesWithMetrics(liveFacilities, principalScope);
+    if (!liveHealthMap) return merged;
+    return merged.map((record) =>
+      applyLiveHealthToRecord(
+        record,
+        liveHealthMap.byFacilityId[record.facility.id],
+      ),
+    );
+  }, [liveFacilities, liveHealthMap, principalScope]);
 
   const availableTypes = React.useMemo(
     () => Array.from(new Set(records.map((r) => r.facility.type))).sort(),
@@ -330,7 +349,7 @@ export function FacilityDirectoryView({
         id: "location",
         header: "Location (Simulated)",
         sortable: true,
-        minWidthClass: "min-w-[190px]",
+        minWidthClass: "min-w-[160px]",
         sortValue: (row) => row.region,
         renderCell: (row) => (
           <div className="space-y-0.5">
@@ -350,36 +369,50 @@ export function FacilityDirectoryView({
         id: "health",
         header: "Inventory Health",
         sortable: true,
-        minWidthClass: "min-w-[190px]",
+        minWidthClass: "min-w-[165px]",
         sortValue: (row) => row.healthScore,
-        renderCell: (row) => (
-          <div className="space-y-1.5">
-            <div className="flex items-center justify-between gap-2">
-              <FacilityHealthBadge status={row.healthStatus} compact />
-              <span className="mb-tabular text-xs font-semibold text-[#0F172A]">
-                {row.healthScore}%
-              </span>
-            </div>
-            <div
-              aria-label={`Health score ${row.healthScore}%`}
-              className="h-1.5 w-full overflow-hidden rounded-full bg-[#E2E8F0]"
-            >
+        renderCell: (row) => {
+          if (liveHealthMap !== null && !row.isInUserScope) {
+            return (
+              <StatusBadge tone="neutral" label="Scope Restricted" compact />
+            );
+          }
+          const scoreUnavailable = row.healthScore < 0;
+          return (
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <FacilityHealthBadge status={row.healthStatus} compact />
+                <span className="mb-tabular text-xs font-semibold text-[#0F172A]">
+                  {scoreUnavailable ? "Unavailable" : `${row.healthScore}%`}
+                </span>
+              </div>
               <div
-                className={cn(
-                  "h-full rounded-full",
-                  row.healthStatus === "CRITICAL"
-                    ? "bg-[#DC2626]"
-                    : row.healthStatus === "AT_RISK"
-                      ? "bg-[#D97706]"
-                      : row.healthStatus === "SURPLUS"
-                        ? "bg-[#0284C7]"
-                        : "bg-[#16A34A]",
-                )}
-                style={{ width: `${row.healthScore}%` }}
-              />
+                aria-label={
+                  scoreUnavailable
+                    ? "Health score unavailable"
+                    : `Health score ${row.healthScore}%`
+                }
+                className="h-1.5 w-full overflow-hidden rounded-full bg-[#E2E8F0]"
+              >
+                <div
+                  className={cn(
+                    "h-full rounded-full",
+                    row.healthStatus === "CRITICAL"
+                      ? "bg-[#DC2626]"
+                      : row.healthStatus === "AT_RISK"
+                        ? "bg-[#D97706]"
+                        : row.healthStatus === "SURPLUS"
+                          ? "bg-[#0284C7]"
+                          : "bg-[#16A34A]",
+                  )}
+                  style={{
+                    width: scoreUnavailable ? "0%" : `${row.healthScore}%`,
+                  }}
+                />
+              </div>
             </div>
-          </div>
-        ),
+          );
+        },
       },
       {
         id: "shortage",
@@ -387,33 +420,39 @@ export function FacilityDirectoryView({
         sortable: true,
         sortValue: (row) =>
           row.criticalShortageCount * 100 + row.highShortageCount,
-        renderCell: (row) => (
-          <div className="space-y-0.5">
-            <ShortageIndicatorBadge
-              criticalCount={row.criticalShortageCount}
-              highCount={row.highShortageCount}
-              compact
-            />
-            {row.minDaysOfSupply !== null ? (
-              <p className="mb-tabular text-[11px] text-[#64748B]">
-                Min cover: {row.minDaysOfSupply.toFixed(1)}d
-              </p>
-            ) : null}
-          </div>
-        ),
+        renderCell: (row) =>
+          liveHealthMap !== null && !row.isInUserScope ? (
+            <span className="text-xs text-[#64748B]">Restricted</span>
+          ) : (
+            <div className="space-y-0.5">
+              <ShortageIndicatorBadge
+                criticalCount={row.criticalShortageCount}
+                highCount={row.highShortageCount}
+                compact
+              />
+              {row.minDaysOfSupply !== null ? (
+                <p className="mb-tabular text-[11px] text-[#64748B]">
+                  Min cover: {row.minDaysOfSupply.toFixed(1)}d
+                </p>
+              ) : null}
+            </div>
+          ),
       },
       {
         id: "surplus",
         header: "Surplus Indicator",
         sortable: true,
         sortValue: (row) => row.surplusTotalUnits,
-        renderCell: (row) => (
-          <SurplusIndicatorBadge
-            surplusUnits={row.surplusTotalUnits}
-            surplusSkuCount={row.surplusSkuCount}
-            compact
-          />
-        ),
+        renderCell: (row) =>
+          liveHealthMap !== null && !row.isInUserScope ? (
+            <span className="text-xs text-[#64748B]">Restricted</span>
+          ) : (
+            <SurplusIndicatorBadge
+              surplusUnits={row.surplusTotalUnits}
+              surplusSkuCount={row.surplusSkuCount}
+              compact
+            />
+          ),
       },
       {
         id: "skus",
@@ -425,7 +464,9 @@ export function FacilityDirectoryView({
         sortValue: (row) => row.stockedMedicineCount,
         renderCell: (row) => (
           <span className="font-semibold text-[#0F172A]">
-            {row.stockedMedicineCount}
+            {liveHealthMap !== null && !row.isInUserScope
+              ? "—"
+              : row.stockedMedicineCount}
           </span>
         ),
       },
@@ -446,7 +487,7 @@ export function FacilityDirectoryView({
         ),
       },
     ],
-    [],
+    [liveHealthMap],
   );
 
   return (
@@ -796,8 +837,8 @@ function DirectoryResultsWorkspace({
   if (viewMode === "split") {
     return (
       <div className="grid gap-5 xl:grid-cols-12">
-        <div className="xl:col-span-7">{tableElement}</div>
-        <div className="xl:col-span-5">
+        <div className="min-w-0 xl:col-span-7">{tableElement}</div>
+        <div className="min-w-0 xl:col-span-5">
           <FacilityNetworkPlot
             records={filteredRecords}
             selectedFacilityId={selectedMapFacilityId}
@@ -873,21 +914,31 @@ function FacilityMobileCard({ row }: { row: FacilityDirectoryRecord }) {
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
-        <ShortageIndicatorBadge
-          criticalCount={row.criticalShortageCount}
-          highCount={row.highShortageCount}
-          compact
-        />
-        <SurplusIndicatorBadge
-          surplusUnits={row.surplusTotalUnits}
-          surplusSkuCount={row.surplusSkuCount}
-          compact
-        />
+        {row.isInUserScope ? (
+          <>
+            <ShortageIndicatorBadge
+              criticalCount={row.criticalShortageCount}
+              highCount={row.highShortageCount}
+              compact
+            />
+            <SurplusIndicatorBadge
+              surplusUnits={row.surplusTotalUnits}
+              surplusSkuCount={row.surplusSkuCount}
+              compact
+            />
+          </>
+        ) : (
+          <StatusBadge tone="neutral" label="Scope Restricted" compact />
+        )}
       </div>
 
       <div className="flex items-center justify-between border-t border-[#F1F5F9] pt-2 text-xs">
         <span className="mb-tabular text-[#475569]">
-          Health {row.healthScore}% · {row.stockedMedicineCount} SKUs
+          {row.isInUserScope
+            ? row.healthScore < 0
+              ? `Health Unavailable · ${row.stockedMedicineCount} SKUs`
+              : `Health ${row.healthScore}% · ${row.stockedMedicineCount} SKUs`
+            : "Authorised scope required"}
         </span>
         <Link
           href={`/facilities/${row.facility.id}`}

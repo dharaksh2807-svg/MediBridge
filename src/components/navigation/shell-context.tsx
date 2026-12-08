@@ -18,6 +18,7 @@ import {
   MOCK_SEARCH_ITEMS,
 } from "./mock-shell-data";
 import type { NavBadgeKey } from "./nav-config";
+import type { DashboardDatasetSnapshot } from "../dashboard/types";
 
 export type RoutingEngineHealth = "SIMULATED_FALLBACK" | "OSRM_LIVE";
 
@@ -101,6 +102,10 @@ export function ShellProvider({
   const [notifications, setNotifications] = React.useState<ShellNotificationItem[]>(
     () => initialNotifications ?? MOCK_NOTIFICATIONS,
   );
+  const readNotificationIdsRef = React.useRef<Set<string>>(new Set());
+  const [liveBadges, setLiveBadges] = React.useState<
+    Partial<Record<NavBadgeKey, number>> | null
+  >(null);
   const [customBreadcrumbLabels, setCustomBreadcrumbLabels] = React.useState<
     Record<string, string>
   >({});
@@ -209,19 +214,131 @@ export function ShellProvider({
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, []);
 
+  React.useEffect(() => {
+    if (
+      typeof window === "undefined" ||
+      user.isMockPreview ||
+      initialNotifications === undefined
+    ) {
+      return;
+    }
+
+    const controller = new AbortController();
+    const query = new URLSearchParams({
+      horizonDays: String(forecastHorizon),
+      criticality: "ALL",
+    });
+    if (activeFacilityId) query.set("facilityId", activeFacilityId);
+
+    fetch(`/api/v1/dashboard/executive?${query}`, {
+      cache: "no-store",
+      signal: controller.signal,
+    })
+      .then(async (response) => {
+        if (!response.ok) return null;
+        return (await response.json()) as { data?: DashboardDatasetSnapshot };
+      })
+      .then((payload) => {
+        const snapshot = payload?.data;
+        if (!snapshot) return;
+
+        const nextNotifications: ShellNotificationItem[] = [];
+        for (const item of snapshot.topCriticalHighlights.slice(0, 5)) {
+          const id = `crit-${item.facilityId}-${item.medicineCode}`;
+          nextNotifications.push({
+            id,
+            category: "STOCKOUT",
+            severity: "critical",
+            title: `${item.medicineName} critical at ${item.facilityCode}`,
+            summary: `${item.daysOfSupply.toFixed(1)} days of supply remaining inside safety window.`,
+            facilityCode: item.facilityCode,
+            entityCode: item.medicineCode,
+            timestampLabel: `${forecastHorizon}d forecast`,
+            href: "/intelligence/stockouts",
+            actionLabel: "Inspect Stockouts",
+            read: readNotificationIdsRef.current.has(id),
+            provenance: "ESTIMATED",
+          });
+        }
+        for (const alert of snapshot.procurementAlerts.slice(0, 4)) {
+          const id = `proc-${alert.id}`;
+          nextNotifications.push({
+            id,
+            category: "SLA",
+            severity: alert.criticality === "CRITICAL" ? "critical" : "warning",
+            title: `Procurement needed · ${alert.medicineCode}`,
+            summary: alert.summary,
+            facilityCode: alert.facilityCode,
+            entityCode: alert.medicineCode,
+            timestampLabel: "Live action queue",
+            href: "/procurement",
+            actionLabel: "Open Procurement",
+            read: readNotificationIdsRef.current.has(id),
+            provenance: alert.provenance,
+          });
+        }
+        for (const trf of snapshot.activeTransfers
+          .filter(
+            (t) =>
+              t.transfer.status === "PENDING_APPROVAL" ||
+              t.transfer.status === "PARTIALLY_RECEIVED" ||
+              t.transfer.status === "EXCEPTION",
+          )
+          .slice(0, 3)) {
+          const id = `trf-${trf.transfer.id}`;
+          nextNotifications.push({
+            id,
+            category: "TRANSFER",
+            severity:
+              trf.transfer.status === "EXCEPTION" ? "critical" : "warning",
+            title: `${trf.transfer.code} · ${trf.transfer.status.replace(/_/g, " ")}`,
+            summary: `${trf.donorFacilityCode} → ${trf.recipientFacilityCode} · ${trf.medicineName}`,
+            facilityCode: trf.recipientFacilityCode,
+            entityCode: trf.transfer.code,
+            timestampLabel: "Transfer workflow",
+            href: `/transfers/${trf.transfer.id}`,
+            actionLabel: "Review Transfer",
+            read: readNotificationIdsRef.current.has(id),
+            provenance: trf.provenance,
+          });
+        }
+
+        if (initialNotifications.length === 0) {
+          setNotifications(nextNotifications);
+        }
+
+        const kpis = snapshot.kpis;
+        setLiveBadges({
+          criticalEmergencies: kpis.criticalShortageCount,
+          stockoutRisks: kpis.criticalShortageCount + kpis.highShortageCount,
+          expiringBatches: kpis.expiryRiskCount,
+          activeTransfers: kpis.pendingTransferCount,
+        });
+      })
+      .catch(() => {
+        // Ignore transient network errors or aborted requests in background alert sync.
+      });
+
+    return () => controller.abort();
+  }, [activeFacilityId, forecastHorizon, initialNotifications, user.isMockPreview]);
+
   const unreadCount = React.useMemo(
     () => notifications.filter((item) => !item.read).length,
     [notifications],
   );
 
   const markNotificationRead = React.useCallback((id: string) => {
+    readNotificationIdsRef.current.add(id);
     setNotifications((prev) =>
       prev.map((item) => (item.id === id ? { ...item, read: true } : item)),
     );
   }, []);
 
   const markAllNotificationsRead = React.useCallback(() => {
-    setNotifications((prev) => prev.map((item) => ({ ...item, read: true })));
+    setNotifications((prev) => {
+      prev.forEach((item) => readNotificationIdsRef.current.add(item.id));
+      return prev.map((item) => ({ ...item, read: true }));
+    });
   }, []);
 
   const switchDemoRole = React.useCallback((role: CanonicalRoleCode) => {
@@ -241,12 +358,16 @@ export function ShellProvider({
   const navBadges: Partial<Record<NavBadgeKey, number>> = React.useMemo(
     () =>
       initialBadges !== undefined
-        ? { ...initialBadges, unreadNotifications: unreadCount }
+        ? {
+            ...(liveBadges ?? {}),
+            ...initialBadges,
+            unreadNotifications: unreadCount,
+          }
         : {
             ...MOCK_NAV_BADGE_COUNTS,
             unreadNotifications: unreadCount,
           },
-    [initialBadges, unreadCount],
+    [initialBadges, liveBadges, unreadCount],
   );
 
   const value: ShellContextValue = {

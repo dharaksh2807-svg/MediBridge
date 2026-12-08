@@ -96,7 +96,7 @@ function SidebarNavContent({
       {/* Navigation Groups */}
       <nav
         aria-label="Primary operational navigation"
-        className="mb-navy-scroll flex-1 space-y-5 overflow-y-auto px-2.5 py-4"
+        className="mb-navy-scroll flex-1 space-y-3 overflow-y-auto px-2.5 py-2.5"
       >
         {NAV_GROUPS.map((group) => {
           const visibleItems = group.items.filter(
@@ -142,8 +142,8 @@ function SidebarNavContent({
                         className={cn(
                           "group relative flex items-center rounded-md text-[13px] leading-5 font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6]",
                           collapsed
-                            ? "justify-center px-2 py-2.5"
-                            : "gap-2.5 px-3 py-2",
+                            ? "justify-center px-2 py-2"
+                            : "gap-2.5 px-2.5 py-1.5",
                           active
                             ? "bg-[#1E293B] text-white"
                             : "text-slate-300 hover:bg-[#1E293B]/70 hover:text-white",

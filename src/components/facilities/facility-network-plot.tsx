@@ -260,7 +260,12 @@ export function FacilityNetworkPlot({
 
                   <text
                     x={0}
-                    y={-12}
+                    y={
+                      record.facility.code === "DEMO-F" ||
+                      record.facility.code === "DEMO-C"
+                        ? 19
+                        : -12
+                    }
                     textAnchor="middle"
                     className="fill-[#0F172A] text-[10px] font-bold"
                   >

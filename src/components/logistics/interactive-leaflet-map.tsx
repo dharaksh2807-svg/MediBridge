@@ -669,7 +669,16 @@ export function InteractiveLeafletMap({
     routesLayerRef.current = routesLayer;
     markersLayerRef.current = markersLayer;
 
+    let resizeObserver: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== "undefined" && containerRef.current) {
+      resizeObserver = new ResizeObserver(() => {
+        map.invalidateSize(false);
+      });
+      resizeObserver.observe(containerRef.current);
+    }
+
     return () => {
+      resizeObserver?.disconnect();
       routesLayer.clearLayers();
       markersLayer.clearLayers();
       map.remove();

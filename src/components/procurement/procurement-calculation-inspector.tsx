@@ -252,7 +252,11 @@ export function ProcurementCalculationInspector({
           <div className="flex flex-wrap items-center gap-2">
             {variant === "split" ? (
               <Button variant="outline" size="xs" asChild>
-                <Link href={withShellParams(`/procurement/${record.id}`)}>
+                <Link
+                  href={withShellParams(
+                    `/procurement/${record.id}?kind=recommendation`,
+                  )}
+                >
                   <span>Full Inspection</span>
                   <ArrowUpRight className="size-3.5" aria-hidden="true" />
                 </Link>
@@ -315,7 +319,7 @@ export function ProcurementCalculationInspector({
               </p>
               <p className="mb-tabular mt-1 text-lg font-bold text-[#0F172A]">
                 {record.averageDailyUsage !== null
-                  ? `${record.averageDailyUsage}/day`
+                  ? `${Number(record.averageDailyUsage.toFixed(2))}/day`
                   : "Unknown"}
               </p>
               <div className="mt-1">
@@ -392,7 +396,7 @@ export function ProcurementCalculationInspector({
                     ? formatUtcDateOnly(record.suggestedProcurementDate)
                     : rec.suggestedOrderQuantity === 0
                       ? "Not Required"
-                      : "Pending"}
+                      : "Schedule Pending"}
                 </span>
               </p>
               <p className="mt-0.5 text-[11px] text-[#475569]">
@@ -401,7 +405,7 @@ export function ProcurementCalculationInspector({
                   ? `${activeSupplier.leadTimeDays} days`
                   : record.supplierLeadTimeDays !== null
                     ? `${record.supplierLeadTimeDays} days`
-                    : "Unknown"}
+                    : "Awaiting supplier"}
               </p>
             </div>
           </div>
@@ -587,7 +591,7 @@ export function ProcurementCalculationInspector({
                   <p className="mt-1">
                     {rec.reasonCodes
                       .map((c) => explainProcurementReasonCode(c))
-                      .join(" ")}
+                      .join(" · ")}
                   </p>
                   <p className="mt-1 text-[#64748B]">
                     Snapshot as of {formatUtcDateTime(record.asOf)} · Projected Stockout:{" "}
@@ -863,7 +867,7 @@ export function ProcurementCalculationInspector({
                     <Button variant="outline" size="xs" asChild>
                       <Link
                         href={withShellParams(
-                          `/procurement/${actionResult.createdPoId}`,
+                          `/procurement/${actionResult.createdPoId}?kind=po`,
                         )}
                       >
                         Track Purchase Order

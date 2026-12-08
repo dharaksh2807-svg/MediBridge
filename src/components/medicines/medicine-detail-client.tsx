@@ -656,7 +656,12 @@ export function MedicineDetailClient({
       title={medicine ? medicine.genericName : "Loading medicine..."}
       description={
         medicine
-          ? `${medicine.displayName} · ${medicine.strength} ${medicine.dosageForm} (${medicine.unitOfMeasure})`
+          ? `${medicine.displayName} · ${medicine.strength} ${medicine.dosageForm}${
+              medicine.dosageForm.trim().toLowerCase() !==
+              medicine.unitOfMeasure.trim().toLowerCase()
+                ? ` (${medicine.unitOfMeasure})`
+                : ""
+            }`
           : "Loading formulation specification and facility inventory positions..."
       }
       provenance={unmountedEndpoints.length > 0 ? "SIMULATED" : "VERIFIED"}

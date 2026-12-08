@@ -96,7 +96,7 @@ export function UserProfileMenu({
         <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-[#0F172A] text-[11px] font-semibold text-white">
           {getInitials(user.name)}
         </span>
-        <span className="hidden max-w-[140px] truncate text-xs font-semibold text-[#0F172A] xl:inline">
+        <span className="hidden max-w-[190px] truncate text-xs font-semibold text-[#0F172A] xl:inline 2xl:max-w-[240px]">
           {user.name}
         </span>
         <span className="hidden rounded bg-[#EEF2FF] px-1.5 py-0.5 text-[10px] font-semibold text-[#3730A3] md:inline">

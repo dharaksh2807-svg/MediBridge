@@ -16,6 +16,8 @@ import {
 import { cn } from "../shared/utils";
 import { ProvenanceBadge } from "../shared/status-badge";
 import type { GlobalSearchItem } from "../shared/types";
+import { fetchMedicines } from "../inventory/api-client";
+import { fetchTransfers } from "../transfers/api-client";
 import { useShell } from "./shell-context";
 
 const GROUP_ORDER: GlobalSearchItem["group"][] = [
@@ -75,16 +77,79 @@ export function GlobalSearchDialog() {
 
 function GlobalSearchDialogContent() {
   const router = useRouter();
-  const { setSearchOpen, searchItems, withShellParams } = useShell();
+  const { setSearchOpen, searchItems, withShellParams, user } = useShell();
   const [query, setQuery] = React.useState("");
   const [activeIndex, setActiveIndex] = React.useState(0);
+  const [liveItems, setLiveItems] = React.useState<GlobalSearchItem[]>([]);
+  const [liveLoaded, setLiveLoaded] = React.useState(false);
   const inputRef = React.useRef<HTMLInputElement>(null);
+
+  const loadingLive = !user.isMockPreview && !liveLoaded;
+
+  React.useEffect(() => {
+    if (user.isMockPreview) return;
+    let cancelled = false;
+
+    Promise.allSettled([
+      fetchMedicines({ page: 1, pageSize: 100 }),
+      fetchTransfers({ pageSize: 30 }),
+    ])
+      .then(([medRes, trfRes]) => {
+        if (cancelled) return;
+        const dynamicItems: GlobalSearchItem[] = [];
+        if (medRes.status === "fulfilled" && medRes.value.ok) {
+          for (const med of medRes.value.data.data) {
+            dynamicItems.push({
+              id: `med-${med.id}`,
+              group: "Medicine",
+              title: med.displayName,
+              subtitle: `${med.genericName} · ${med.strength} · ${med.dosageForm}`,
+              code: med.canonicalCode,
+              href: `/medicines/${med.id}`,
+              provenance: "VERIFIED",
+            });
+          }
+        }
+        if (trfRes.status === "fulfilled") {
+          for (const row of trfRes.value.transfers) {
+            dynamicItems.push({
+              id: `trf-${row.transfer.id}`,
+              group: "Transfer",
+              title: `${row.donorFacility.code} → ${row.recipientFacility.code} · ${row.medicine.displayName}`,
+              subtitle: `${row.transfer.status.replace(/_/g, " ")} · ${row.transfer.proposedQuantity} units`,
+              code: row.transfer.code,
+              href: `/transfers/${row.transfer.id}`,
+              provenance: "VERIFIED",
+            });
+          }
+        }
+        setLiveItems(dynamicItems);
+      })
+      .finally(() => {
+        if (!cancelled) setLiveLoaded(true);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [user.isMockPreview]);
+
+  const combinedItems = React.useMemo(() => {
+    const seen = new Set<string>();
+    const merged: GlobalSearchItem[] = [];
+    for (const item of [...searchItems, ...liveItems]) {
+      if (seen.has(item.id)) continue;
+      seen.add(item.id);
+      merged.push(item);
+    }
+    return merged;
+  }, [searchItems, liveItems]);
 
   const filteredItems = React.useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!q)
-      return searchItems.filter((item) => isNavigationAvailable(item.href));
-    return searchItems.filter(
+      return combinedItems.filter((item) => isNavigationAvailable(item.href));
+    return combinedItems.filter(
       (item) =>
         isNavigationAvailable(item.href) &&
         (item.title.toLowerCase().includes(q) ||
@@ -92,7 +157,7 @@ function GlobalSearchDialogContent() {
           (item.code ?? "").toLowerCase().includes(q) ||
           item.group.toLowerCase().includes(q)),
     );
-  }, [query, searchItems]);
+  }, [query, combinedItems]);
 
   const groupedSections = React.useMemo(() => {
     return GROUP_ORDER.map((group) => ({
@@ -167,6 +232,8 @@ function GlobalSearchDialogContent() {
           />
           <input
             ref={inputRef}
+            id="global-search-input"
+            name="globalSearch"
             type="search"
             value={query}
             onChange={(e) => {
@@ -195,6 +262,7 @@ function GlobalSearchDialogContent() {
           <span>
             {flatOrderedItems.length}{" "}
             {flatOrderedItems.length === 1 ? "result" : "results"}
+            {loadingLive ? " · Syncing catalogue..." : ""}
           </span>
           <span>Use ↑ ↓ to navigate · Enter to open · Esc to close</span>
         </div>

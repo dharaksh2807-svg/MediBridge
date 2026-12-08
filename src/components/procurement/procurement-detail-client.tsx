@@ -28,6 +28,7 @@ export interface ProcurementDetailClientProps {
   actorScope: ProcurementActorScope;
   facilities: ShellFacilitySummary[];
   initialDetail?: ProcurementDetailResolution;
+  preferredKind?: "recommendation" | "po";
   allowPreviewFallback?: boolean;
 }
 
@@ -35,6 +36,7 @@ export function ProcurementDetailClient({
   id,
   actorScope,
   initialDetail,
+  preferredKind,
   allowPreviewFallback = false,
 }: ProcurementDetailClientProps) {
   const [shellFacilityId, setShellFacilityId] = React.useState<string | null>(
@@ -82,6 +84,7 @@ export function ProcurementDetailClient({
     fetchProcurementDetail({
       id,
       scope: actorScope,
+      preferredKind,
       allowPreviewFallback,
     })
       .then((res) => {
@@ -122,7 +125,7 @@ export function ProcurementDetailClient({
     return () => {
       cancelled = true;
     };
-  }, [actorScope, allowPreviewFallback, id, initialDetail, requestKey]);
+  }, [actorScope, allowPreviewFallback, id, initialDetail, preferredKind, requestKey]);
 
   const reloadDetail = React.useCallback(() => {
     setRefreshTick((t) => t + 1);

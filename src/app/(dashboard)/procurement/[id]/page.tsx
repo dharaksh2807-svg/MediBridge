@@ -14,8 +14,10 @@ export const dynamic = "force-dynamic";
 
 export default async function ProcurementDetailPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ id: string }>;
+  searchParams?: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const actor = await requirePrincipal().catch((error) => {
     if (error instanceof ApiFailure && error.status === 401) redirect("/login");
@@ -65,6 +67,15 @@ export default async function ProcurementDetailPage({
   const scenarioAsOf =
     process.env.SCENARIO_AS_OF ?? "2026-12-06T00:00:00.000Z";
 
+  const resolvedQuery = searchParams
+    ? await searchParams
+    : ({} as Record<string, string | string[] | undefined>);
+  const rawKind = Array.isArray(resolvedQuery.kind)
+    ? resolvedQuery.kind[0]
+    : resolvedQuery.kind;
+  const preferredKind =
+    rawKind === "recommendation" || rawKind === "po" ? rawKind : undefined;
+
   return (
     <React.Suspense
       fallback={
@@ -75,6 +86,7 @@ export default async function ProcurementDetailPage({
     >
       <ProcurementDetailClient
         id={id}
+        preferredKind={preferredKind}
         actorScope={{
           userId: actor.id,
           roles: actor.roles,

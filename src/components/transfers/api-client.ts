@@ -774,6 +774,50 @@ async function postTransferAction(params: {
   return normalizeTransferRecord(rawData);
 }
 
+export async function createTransfer(params: {
+  recommendationId?: string | null;
+  donorFacilityId: string;
+  recipientFacilityId: string;
+  medicineId: string;
+  proposedQuantity: number;
+  requiredBy?: string | null;
+  reason: string;
+  idempotencyKey: string;
+  fetchImpl?: typeof fetch;
+}): Promise<TransferRecordView> {
+  if (!Number.isInteger(params.proposedQuantity) || params.proposedQuantity <= 0) {
+    throw new TransferApiError(
+      422,
+      "VALIDATION_ERROR",
+      "Proposed quantity must be a positive integer.",
+    );
+  }
+  const trimmedReason = params.reason.trim();
+  if (!trimmedReason) {
+    throw new TransferApiError(
+      422,
+      "VALIDATION_ERROR",
+      "A mandatory operational justification reason is required.",
+    );
+  }
+
+  return postTransferAction({
+    url: "/api/v1/transfers",
+    body: {
+      ...(params.recommendationId ? { recommendationId: params.recommendationId } : {}),
+      donorFacilityId: params.donorFacilityId,
+      recipientFacilityId: params.recipientFacilityId,
+      medicineId: params.medicineId,
+      proposedQuantity: params.proposedQuantity,
+      ...(params.requiredBy ? { requiredBy: params.requiredBy } : {}),
+      reason: trimmedReason,
+      idempotencyKey: params.idempotencyKey,
+    },
+    idempotencyKey: params.idempotencyKey,
+    fetchImpl: params.fetchImpl,
+  });
+}
+
 export async function submitTransfer(params: {
   id: string;
   idempotencyKey: string;

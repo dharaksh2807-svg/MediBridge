@@ -189,11 +189,11 @@ export function ProcurementSupplyChart({
           <ChartSkeleton heightClass="h-56" />
         ) : (
           <div
-            className="h-56 w-full"
+            className="h-56 w-full min-w-0"
             role="img"
             aria-label={`Supply position bar chart for ${record.medicine.displayName} at ${record.facility.code}`}
           >
-            <ResponsiveContainer width="100%" height="100%">
+            <ResponsiveContainer width="100%" height={224} minWidth={0}>
               <BarChart
                 data={rows}
                 margin={{ top: 8, right: 12, left: 0, bottom: 24 }}
@@ -329,11 +329,11 @@ export function SupplierComparisonChart({
           <ChartSkeleton heightClass="h-44" />
         ) : (
           <div
-            className="h-44 w-full"
+            className="h-44 w-full min-w-0"
             role="img"
             aria-label="Supplier lead time comparison chart"
           >
-            <ResponsiveContainer width="100%" height="100%">
+            <ResponsiveContainer width="100%" height={176} minWidth={0}>
               <BarChart
                 data={rows}
                 margin={{ top: 8, right: 12, left: 0, bottom: 8 }}

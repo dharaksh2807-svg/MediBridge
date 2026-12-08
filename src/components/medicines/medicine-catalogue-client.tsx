@@ -99,6 +99,8 @@ export function MedicineCatalogueClient() {
     return () => window.clearTimeout(timer);
   }, [searchInput]);
 
+  const needsClientFiltering = storageFilter !== "ALL" || stockedOnly;
+
   React.useEffect(() => {
     let cancelled = false;
 
@@ -107,9 +109,12 @@ export function MedicineCatalogueClient() {
       setErrorState(null);
       const pendingRoutes: string[] = [];
 
+      const requestPage = needsClientFiltering ? 1 : page;
+      const requestPageSize = needsClientFiltering ? 100 : pageSize;
+
       const medRes = await fetchMedicines({
-        page,
-        pageSize,
+        page: requestPage,
+        pageSize: requestPageSize,
         q: debouncedSearch || undefined,
         category: categoryFilter !== "ALL" ? categoryFilter : undefined,
         criticality: criticalityFilter !== "ALL" ? criticalityFilter : undefined,
@@ -121,8 +126,24 @@ export function MedicineCatalogueClient() {
       let loadedTotal = 0;
 
       if (medRes.ok) {
-        loadedMedicines = medRes.data.data;
+        loadedMedicines = [...medRes.data.data];
         loadedTotal = medRes.data.pagination.total;
+        if (needsClientFiltering && loadedTotal > loadedMedicines.length) {
+          const totalPages = Math.ceil(loadedTotal / 100);
+          for (let nextPage = 2; nextPage <= totalPages; nextPage++) {
+            const extraRes = await fetchMedicines({
+              page: nextPage,
+              pageSize: 100,
+              q: debouncedSearch || undefined,
+              category: categoryFilter !== "ALL" ? categoryFilter : undefined,
+              criticality:
+                criticalityFilter !== "ALL" ? criticalityFilter : undefined,
+            });
+            if (cancelled) return;
+            if (!extraRes.ok) break;
+            loadedMedicines.push(...extraRes.data.data);
+          }
+        }
       } else if (medRes.unmountedRoute) {
         pendingRoutes.push("GET /api/v1/medicines");
         const q = debouncedSearch.toLowerCase();
@@ -143,8 +164,12 @@ export function MedicineCatalogueClient() {
           return true;
         });
         loadedTotal = filtered.length;
-        const start = (page - 1) * pageSize;
-        loadedMedicines = filtered.slice(start, start + pageSize);
+        if (needsClientFiltering) {
+          loadedMedicines = filtered;
+        } else {
+          const start = (page - 1) * pageSize;
+          loadedMedicines = filtered.slice(start, start + pageSize);
+        }
       } else {
         if (medRes.status === 401) {
           router.replace("/login");
@@ -214,6 +239,7 @@ export function MedicineCatalogueClient() {
     debouncedSearch,
     categoryFilter,
     criticalityFilter,
+    needsClientFiltering,
     selectedFacility,
     reloadNonce,
     router,
@@ -225,7 +251,7 @@ export function MedicineCatalogueClient() {
     return ["ALL", ...Array.from(set).sort()];
   }, [medicines]);
 
-  const displayedMedicines = React.useMemo(() => {
+  const filteredMedicines = React.useMemo(() => {
     return medicines.filter((m) => {
       if (storageFilter !== "ALL") {
         const reqs = m.storageRequirements.map((r) => r.toUpperCase());
@@ -251,6 +277,13 @@ export function MedicineCatalogueClient() {
       return true;
     });
   }, [medicines, storageFilter, stockedOnly, selectedFacility, positionsByMedicine]);
+
+  const effectiveTotal = needsClientFiltering ? filteredMedicines.length : total;
+  const displayedMedicines = React.useMemo(() => {
+    if (!needsClientFiltering) return filteredMedicines;
+    const start = (page - 1) * pageSize;
+    return filteredMedicines.slice(start, start + pageSize);
+  }, [filteredMedicines, needsClientFiltering, page, pageSize]);
 
   const hasFilters =
     Boolean(searchInput.trim()) ||
@@ -492,7 +525,7 @@ export function MedicineCatalogueClient() {
         <StatusBadge
           tone="neutral"
           icon={Pill}
-          label={`${total} SKU${total === 1 ? "" : "s"}`}
+          label={`${effectiveTotal} SKU${effectiveTotal === 1 ? "" : "s"}`}
           compact
         />
       }
@@ -622,7 +655,10 @@ export function MedicineCatalogueClient() {
                       key={opt}
                       type="button"
                       aria-pressed={active}
-                      onClick={() => setStorageFilter(opt)}
+                      onClick={() => {
+                        setStorageFilter(opt);
+                        setPage(1);
+                      }}
                       className={cn(
                         "inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]",
                         active
@@ -646,7 +682,10 @@ export function MedicineCatalogueClient() {
                   <input
                     type="checkbox"
                     checked={stockedOnly}
-                    onChange={(e) => setStockedOnly(e.target.checked)}
+                    onChange={(e) => {
+                      setStockedOnly(e.target.checked);
+                      setPage(1);
+                    }}
                     className="size-3.5 rounded border-[#CBD5E1] accent-[#2563EB]"
                   />
                   <span>Stocked at {selectedFacility.code}</span>
@@ -699,7 +738,7 @@ export function MedicineCatalogueClient() {
           pagination={{
             page,
             pageSize,
-            total,
+            total: effectiveTotal,
             pageSizeOptions: [10, 25, 50],
             onPageChange: setPage,
             onPageSizeChange: (next) => {
@@ -720,7 +759,11 @@ export function MedicineCatalogueClient() {
                       {row.genericName}
                     </p>
                     <p className="text-xs text-[#64748B]">
-                      {row.strength} · {row.dosageForm} ({row.unitOfMeasure})
+                      {row.strength} · {row.dosageForm}
+                      {row.dosageForm.trim().toLowerCase() !==
+                      row.unitOfMeasure.trim().toLowerCase()
+                        ? ` (${row.unitOfMeasure})`
+                        : ""}
                     </p>
                   </div>
                   <CriticalityBadge criticality={row.criticality} compact />

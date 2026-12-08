@@ -445,9 +445,7 @@ function InventoryEventModalContent({
                   setAllocations({});
                   touchKey();
                 }}
-                disabled={Boolean(
-                  defaultMedicineId && eventKind === "CONSUMPTION" && defaultBatchId,
-                )}
+                disabled={medicines.length <= 1}
                 className="h-9 w-full rounded-md border border-[#CBD5E1] bg-white px-3 text-sm text-[#0F172A] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]"
                 required
               >
@@ -484,7 +482,7 @@ function InventoryEventModalContent({
                     setBatchId(e.target.value);
                     touchKey();
                   }}
-                  disabled={Boolean(defaultBatchId)}
+                  disabled={batches.length <= 1}
                   className="h-9 w-full rounded-md border border-[#CBD5E1] bg-white px-3 text-sm text-[#0F172A] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]"
                   required
                 >

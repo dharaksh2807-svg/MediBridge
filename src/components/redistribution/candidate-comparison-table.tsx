@@ -396,6 +396,12 @@ export function CandidateComparisonTable({
                                   details?.remainingShelfLifeDaysAtArrival ?? null
                                 }
                                 minDays={recipientContext.minRemainingShelfLifeDays}
+                                evaluated={
+                                  candidate.batchAllocations.length > 0 ||
+                                  candidate.rejectionCodes.some((c) =>
+                                    c.includes("SHELF_LIFE"),
+                                  )
+                                }
                                 compact
                               />
                             </div>

@@ -816,6 +816,12 @@ export function RecommendationInspector({
                           selectedDetails?.remainingShelfLifeDaysAtArrival ?? null
                         }
                         minDays={recipientContext.minRemainingShelfLifeDays}
+                        evaluated={
+                          selectedCandidate.batchAllocations.length > 0 ||
+                          selectedCandidate.rejectionCodes.some((c) =>
+                            c.includes("SHELF_LIFE"),
+                          )
+                        }
                         compact
                       />
                     </div>
@@ -997,14 +1003,37 @@ export function RecommendationInspector({
 
           <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
             <div className="flex flex-wrap gap-1.5">
-              {Object.entries(explanation.facts).map(([k, v]) => (
-                <span
-                  key={k}
-                  className="mb-mono rounded border border-[#C7D2FE] bg-white/80 px-2 py-0.5 text-[11px] text-[#3730A3]"
-                >
-                  {k}: {v === null ? "null" : String(v)}
-                </span>
-              ))}
+              {Object.entries(explanation.facts).map(([k, v]) => {
+                const rawVal: unknown = v;
+                const formatted =
+                  rawVal === null || rawVal === undefined
+                    ? "none"
+                    : typeof rawVal === "object"
+                      ? Array.isArray(rawVal)
+                        ? rawVal.length === 0
+                          ? "none"
+                          : rawVal
+                              .map((entry) =>
+                                entry && typeof entry === "object"
+                                  ? JSON.stringify(entry)
+                                  : String(entry),
+                              )
+                              .join(", ")
+                        : Object.entries(rawVal as Record<string, unknown>)
+                            .map(([sk, sv]) =>
+                              `${sk}=${sv === null ? "none" : typeof sv === "object" ? JSON.stringify(sv) : String(sv)}`,
+                            )
+                            .join(", ")
+                      : String(rawVal);
+                return (
+                  <span
+                    key={k}
+                    className="mb-mono max-w-full break-all rounded border border-[#C7D2FE] bg-white/80 px-2 py-0.5 text-[11px] text-[#3730A3]"
+                  >
+                    {k}: {formatted}
+                  </span>
+                );
+              })}
             </div>
             <Button
               variant="outline"

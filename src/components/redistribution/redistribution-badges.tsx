@@ -57,13 +57,25 @@ export function ShelfLifeEligibilityBadge({
   eligible,
   remainingDays,
   minDays,
+  evaluated = true,
   compact = false,
 }: {
   eligible: boolean | null;
   remainingDays: number | null;
   minDays: number | null;
+  evaluated?: boolean;
   compact?: boolean;
 }) {
+  if (!evaluated) {
+    return (
+      <StatusBadge
+        tone="neutral"
+        label="Not Evaluated"
+        icon={Clock}
+        compact={compact}
+      />
+    );
+  }
   if (eligible === null) {
     return (
       <StatusBadge

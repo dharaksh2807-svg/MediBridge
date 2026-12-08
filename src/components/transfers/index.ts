@@ -7,3 +7,4 @@ export * from "./transfer-modals";
 export * from "./approvals-workspace-client";
 export * from "./transfers-pipeline-client";
 export * from "./transfer-detail-client";
+export * from "./new-transfer-client";

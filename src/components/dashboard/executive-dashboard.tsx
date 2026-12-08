@@ -451,7 +451,7 @@ export function ExecutiveDashboard({
         <KpiStatCard
           label="Total Medicines"
           value={kpis.totalMedicines}
-          sublabel={`${kpis.trackedBatches} active batches`}
+          sublabel={`${kpis.trackedBatches} active ${kpis.trackedBatches === 1 ? "batch" : "batches"}`}
           tone="neutral"
           provenance="VERIFIED"
           icon={Pill}
@@ -476,7 +476,7 @@ export function ExecutiveDashboard({
         <KpiStatCard
           label="Expiry Risk"
           value={kpis.expiryRiskCount}
-          unit="batches"
+          unit={kpis.expiryRiskCount === 1 ? "batch" : "batches"}
           statusLabel={
             kpis.expiredBatchCount > 0
               ? `${kpis.expiredBatchCount} Expired · ≤30d`
@@ -527,7 +527,7 @@ export function ExecutiveDashboard({
       </div>
 
       {/* Main Split Workspace: Facility Inventory Health + Procurement & Pending Transfers */}
-      <div className="grid gap-5 xl:grid-cols-12">
+      <div className="grid items-start gap-5 xl:grid-cols-12">
         {/* Facility Inventory Health Matrix */}
         <Card className="xl:col-span-7">
           <CardHeader className="flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -565,7 +565,7 @@ export function ExecutiveDashboard({
                     aria-pressed={healthTab === tab.id}
                     onClick={() => setHealthTab(tab.id)}
                     className={cn(
-                      "rounded px-2 py-1 font-semibold transition-colors",
+                      "rounded px-2 py-1 font-semibold whitespace-nowrap transition-colors",
                       healthTab === tab.id
                         ? "bg-[#0F172A] text-white"
                         : "text-[#475569] hover:text-[#0F172A]",
@@ -665,7 +665,7 @@ export function ExecutiveDashboard({
                                     ? "bg-[#0284C7]"
                                     : "bg-[#16A34A]",
                             )}
-                            style={{ width: `$Unavailable` }}
+                            style={{ width: "0%" }}
                           />
                         </div>
                         <span className="mb-tabular font-semibold text-[#0F172A]">
@@ -703,7 +703,7 @@ export function ExecutiveDashboard({
               </div>
               <ProvenanceBadge provenance="ESTIMATED" compact />
             </CardHeader>
-            <CardContent className="space-y-3">
+            <CardContent>
               {snapshot.procurementAlerts.length === 0 ? (
                 <EmptyState
                   variant="healthy"
@@ -711,7 +711,8 @@ export function ExecutiveDashboard({
                   description="Active redistribution options and current balances cover near-term lead times."
                 />
               ) : (
-                snapshot.procurementAlerts.map((alert) => (
+                <div className="max-h-[420px] space-y-3 overflow-y-auto pr-1">
+                  {snapshot.procurementAlerts.map((alert) => (
                   <div
                     key={alert.id}
                     className="rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] p-3 space-y-1.5"
@@ -755,7 +756,8 @@ export function ExecutiveDashboard({
                       </Link>
                     </div>
                   </div>
-                ))
+                  ))}
+                </div>
               )}
             </CardContent>
           </Card>
@@ -783,7 +785,7 @@ export function ExecutiveDashboard({
                 Pipeline →
               </Link>
             </CardHeader>
-            <CardContent className="space-y-2.5">
+            <CardContent>
               {snapshot.activeTransfers.length === 0 ? (
                 <EmptyState
                   variant="default"
@@ -791,7 +793,8 @@ export function ExecutiveDashboard({
                   description="No proposed, reserved, or in-transit transfers for the selected facility scope."
                 />
               ) : (
-                snapshot.activeTransfers.map((row) => (
+                <div className="max-h-[340px] space-y-2.5 overflow-y-auto pr-1">
+                  {snapshot.activeTransfers.map((row) => (
                   <div
                     key={row.transfer.id}
                     className="flex items-start justify-between gap-3 rounded-lg border border-[#E2E8F0] bg-white p-3 text-xs"
@@ -839,7 +842,8 @@ export function ExecutiveDashboard({
                       </p>
                     </div>
                   </div>
-                ))
+                  ))}
+                </div>
               )}
             </CardContent>
           </Card>

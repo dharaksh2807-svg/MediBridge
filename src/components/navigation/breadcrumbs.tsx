@@ -109,7 +109,7 @@ export function Breadcrumbs({
               {item.href && !isLast ? (
                 <Link
                   href={withShellParams(item.href)}
-                  className="max-w-[140px] truncate rounded px-1.5 py-0.5 font-medium text-[#475569] transition-colors hover:bg-[#F1F5F9] hover:text-[#0F172A] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] sm:max-w-[180px]"
+                  className="max-w-[160px] truncate rounded px-1.5 py-0.5 font-medium text-[#475569] transition-colors hover:bg-[#F1F5F9] hover:text-[#0F172A] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] sm:max-w-[240px]"
                 >
                   {item.label}
                 </Link>
@@ -117,7 +117,7 @@ export function Breadcrumbs({
                 <span
                   aria-current={isLast ? "page" : undefined}
                   className={cn(
-                    "max-w-[160px] truncate px-1 sm:max-w-[240px]",
+                    "max-w-[190px] truncate px-1 sm:max-w-[320px]",
                     isLast
                       ? "font-semibold text-[#0F172A]"
                       : "font-medium text-[#64748B]",

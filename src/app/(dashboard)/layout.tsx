@@ -2,6 +2,10 @@ import * as React from "react";
 import { redirect } from "next/navigation";
 import "@/styles/tokens.css";
 import { AuthenticatedDashboardShell } from "@/components/navigation/authenticated-dashboard-shell";
+import {
+  isNavigationAvailable,
+  NAV_GROUPS,
+} from "@/components/navigation/nav-config";
 import type {
   GlobalSearchItem,
   ShellFacilitySummary,
@@ -61,6 +65,24 @@ export default async function DashboardLayout({
     storageCapabilities: f.storageCapabilities,
   }));
 
+  const mountedScreens: GlobalSearchItem[] = NAV_GROUPS.flatMap((group) =>
+    group.items
+      .filter(
+        (item) =>
+          isNavigationAvailable(item.href) &&
+          item.href !== "/dashboard" &&
+          (!item.requiredRoles ||
+            item.requiredRoles.some((role) => actor.roles.includes(role))),
+      )
+      .map((item) => ({
+        id: `screen-${item.id}`,
+        group: "Screen" as const,
+        title: item.label,
+        subtitle: `${group.label} · ${item.href}`,
+        href: item.href,
+      })),
+  );
+
   const initialSearchItems: GlobalSearchItem[] = [
     {
       id: "screen-dashboard",
@@ -69,13 +91,14 @@ export default async function DashboardLayout({
       subtitle: "Verified role and authorised facility scope",
       href: "/dashboard",
     },
+    ...mountedScreens,
     ...initialFacilities.map((facility) => ({
       id: `facility-${facility.id}`,
       group: "Facility" as const,
       title: facility.name,
       subtitle: `${facility.type} · ${facility.storageCapabilities.join(", ")}`,
       code: facility.code,
-      href: `/dashboard?facilityId=${facility.id}`,
+      href: `/facilities/${facility.id}`,
       provenance: "VERIFIED" as const,
     })),
   ];

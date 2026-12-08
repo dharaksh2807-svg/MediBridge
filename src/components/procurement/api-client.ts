@@ -877,13 +877,50 @@ export async function fetchPurchaseOrders(params: {
 export async function fetchProcurementDetail(params: {
   id: string;
   scope: ProcurementActorScope;
+  preferredKind?: "recommendation" | "po";
   allowPreviewFallback?: boolean;
   fetchImpl?: typeof fetch;
 }): Promise<ProcurementDetailResolution> {
   const fetchFn = params.fetchImpl ?? fetch;
   const allowFallback = params.allowPreviewFallback ?? true;
 
-  // 1. Try live Purchase Order endpoint first
+  if (params.preferredKind === "recommendation") {
+    const recResDirect = await fetchFn(
+      `/api/v1/procurement/recommendations/${encodeURIComponent(params.id)}`,
+      {
+        method: "GET",
+        headers: { Accept: "application/json" },
+        cache: "no-store",
+      },
+    );
+    if (
+      recResDirect.status === 401 ||
+      recResDirect.status === 403 ||
+      recResDirect.status >= 500
+    ) {
+      throw await parseErrorResponse(recResDirect);
+    }
+    if (recResDirect.ok) {
+      const json = (await recResDirect.json()) as { data?: unknown };
+      const [catalogue, stockoutMap] = await Promise.all([
+        fetchProcurementCatalogue(fetchFn),
+        fetchStockoutContextMap(fetchFn),
+      ]);
+      const record = normalizeProcurementRecommendation(json.data, {
+        ...catalogue,
+        stockoutMap,
+        asOf: params.scope.scenarioAsOf,
+      });
+      return {
+        kind: "recommendation",
+        recommendation: record,
+        asOf: record.asOf,
+        dataSource: "api",
+      };
+    }
+  }
+
+  // 1. Try live Purchase Order endpoint first (unless preferredKind === "recommendation" already handled it)
   const poRes = await fetchFn(
     `/api/v1/purchase-orders/${encodeURIComponent(params.id)}`,
     {

@@ -565,8 +565,11 @@ export function InventoryHubClient({
             </div>
             {r.medicine ? (
               <p className="text-[11px] text-[#64748B]">
-                {r.medicine.strength} · {r.medicine.dosageForm} (
-                {r.medicine.unitOfMeasure})
+                {r.medicine.strength} · {r.medicine.dosageForm}
+                {r.medicine.dosageForm.trim().toLowerCase() !==
+                r.medicine.unitOfMeasure.trim().toLowerCase()
+                  ? ` (${r.medicine.unitOfMeasure})`
+                  : ""}
               </p>
             ) : null}
           </div>

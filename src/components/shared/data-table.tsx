@@ -342,7 +342,7 @@ export function DataTable<T>({
                       scope="col"
                       aria-sort={ariaSort}
                       className={cn(
-                        "px-3.5 text-[11px] leading-4 font-semibold uppercase tracking-[0.04em] text-[#475569] whitespace-nowrap",
+                        "px-2.5 text-[11px] leading-tight font-semibold uppercase tracking-[0.04em] text-[#475569] whitespace-normal",
                         alignmentClass,
                         col.minWidthClass,
                         col.headerClassName,
@@ -414,7 +414,7 @@ export function DataTable<T>({
                         <td
                           key={col.id}
                           className={cn(
-                            "px-3.5 py-1.5 align-middle",
+                            "px-2.5 py-1.5 align-middle",
                             alignmentClass,
                             (col.numeric || col.align === "right") && "mb-tabular",
                             col.mono && "mb-mono text-xs",
@@ -509,13 +509,22 @@ export function DataTable<T>({
                   }
                   className="h-8 rounded-md border border-[#CBD5E1] bg-white px-2 text-xs text-[#0F172A] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]"
                 >
-                  {(effectivePagination.pageSizeOptions ?? [25, 50, 100]).map(
-                    (size) => (
+                  {(
+                    effectivePagination.pageSizeOptions ?? [25, 50, 100]
+                  )
+                    .concat(
+                      (
+                        effectivePagination.pageSizeOptions ?? [25, 50, 100]
+                      ).includes(effectivePagination.pageSize)
+                        ? []
+                        : [effectivePagination.pageSize],
+                    )
+                    .sort((a, b) => a - b)
+                    .map((size) => (
                       <option key={size} value={size}>
                         {size}
                       </option>
-                    ),
-                  )}
+                    ))}
                 </select>
               </label>
             ) : null}

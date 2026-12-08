@@ -67,6 +67,15 @@ const DynamicInteractiveLeafletMap = dynamic(
   },
 );
 
+const subscribeViewportResize = (onStoreChange: () => void) => {
+  if (typeof window === "undefined") return () => {};
+  window.addEventListener("resize", onStoreChange);
+  return () => window.removeEventListener("resize", onStoreChange);
+};
+const getIsNarrowViewportSnapshot = () =>
+  typeof window !== "undefined" && window.innerWidth < 768;
+const getIsNarrowViewportServerSnapshot = () => false;
+
 export function filterMapFacilities(
   facilities: MapFacilityNode[],
   filters: LogisticsMapFilters,
@@ -145,8 +154,17 @@ export function LogisticsMapWorkspace({
   const [adapterPreview, setAdapterPreview] =
     React.useState<AdapterPreviewMode>("SIMULATED_FALLBACK");
 
-  const [layerPanelOpen, setLayerPanelOpen] = React.useState(true);
+  const [layerPanelOverride, setLayerPanelOverride] = React.useState<
+    boolean | null
+  >(null);
   const [legendOpen, setLegendOpen] = React.useState(false);
+
+  const isNarrowViewport = React.useSyncExternalStore(
+    subscribeViewportResize,
+    getIsNarrowViewportSnapshot,
+    getIsNarrowViewportServerSnapshot,
+  );
+  const effectiveLayerPanelOpen = layerPanelOverride ?? !isNarrowViewport;
 
   const [layers, setLayers] = React.useState<MapLayerVisibility>({
     facilities: true,
@@ -828,13 +846,13 @@ export function LogisticsMapWorkspace({
           {/* Map Canvas Column */}
           <div className="relative flex-1 p-3 sm:p-4">
             {/* Top-Left Collapsible Layer & Filter Panel */}
-            <div className="pointer-events-auto absolute top-4 left-4 z-[450] flex max-h-[68%] w-[260px] max-w-[calc(100%-2rem)] flex-col overflow-y-auto rounded-lg border border-[#E2E8F0] bg-white/95 shadow-sm backdrop-blur-sm sm:top-6 sm:left-6 sm:w-[280px]">
+            <div className="pointer-events-auto absolute top-4 left-4 z-[450] flex max-h-[68%] w-[228px] max-w-[calc(100%-2rem)] flex-col overflow-y-auto rounded-lg border border-[#E2E8F0] bg-white/95 shadow-sm backdrop-blur-sm sm:top-6 sm:left-6 sm:w-[260px]">
               <div className="flex items-center justify-between border-b border-[#E2E8F0] px-3 py-2">
                 <button
                   type="button"
-                  onClick={() => setLayerPanelOpen((o) => !o)}
+                  onClick={() => setLayerPanelOverride(!effectiveLayerPanelOpen)}
                   className="flex items-center gap-1.5 text-xs font-semibold text-[#0F172A]"
-                  aria-expanded={layerPanelOpen}
+                  aria-expanded={effectiveLayerPanelOpen}
                 >
                   <Layers className="size-3.5 text-[#1E40AF]" aria-hidden="true" />
                   <span>Layers & Filters</span>
@@ -852,14 +870,14 @@ export function LogisticsMapWorkspace({
                   <button
                     type="button"
                     aria-label={
-                      layerPanelOpen
+                      effectiveLayerPanelOpen
                         ? "Collapse layers panel"
                         : "Expand layers panel"
                     }
-                    onClick={() => setLayerPanelOpen((o) => !o)}
+                    onClick={() => setLayerPanelOverride(!effectiveLayerPanelOpen)}
                     className="rounded p-0.5 text-[#64748B] hover:bg-[#F1F5F9]"
                   >
-                    {layerPanelOpen ? (
+                    {effectiveLayerPanelOpen ? (
                       <X className="size-3.5" aria-hidden="true" />
                     ) : (
                       <Filter className="size-3.5" aria-hidden="true" />
@@ -868,7 +886,7 @@ export function LogisticsMapWorkspace({
                 </div>
               </div>
 
-              {layerPanelOpen ? (
+              {effectiveLayerPanelOpen ? (
                 <div className="max-h-[420px] space-y-3 overflow-y-auto p-3 text-xs">
                   {/* Search facility */}
                   <div className="relative">

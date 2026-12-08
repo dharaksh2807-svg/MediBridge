@@ -13,6 +13,7 @@ import {
   FilterX,
   Lock,
   PackageCheck,
+  Plus,
   RefreshCw,
   Search,
   Truck,
@@ -594,6 +595,16 @@ export function TransfersPipelineClient({
       }
       actions={
         <div className="flex flex-wrap items-center gap-2">
+          {actorScope.isAdmin ||
+          actorScope.roles.includes("FACILITY_MANAGER") ||
+          actorScope.roles.includes("INVENTORY_OFFICER") ? (
+            <Button size="sm" asChild>
+              <Link href={withShellParams("/transfers/new")}>
+                <Plus className="size-3.5" aria-hidden="true" />
+                <span>New Transfer</span>
+              </Link>
+            </Button>
+          ) : null}
           <Button
             variant="outline"
             size="sm"
@@ -605,7 +616,7 @@ export function TransfersPipelineClient({
             <RefreshCw className="size-3.5" aria-hidden="true" />
             <span>Refresh</span>
           </Button>
-          <Button size="sm" asChild>
+          <Button variant="outline" size="sm" asChild>
             <Link href={withShellParams("/approvals")}>
               <ClipboardCheck className="size-3.5" aria-hidden="true" />
               <span>Pending Approvals ({tabCounts.PENDING_APPROVAL})</span>
