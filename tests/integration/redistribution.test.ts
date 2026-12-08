@@ -441,7 +441,7 @@ describe.skipIf(!db || !baseUrl)("Phase 3H database-backed logistics & redistrib
     expect(detailRes.status).toBe(200);
     const detailJson = await detailRes.json();
     expect(recommendationRecordSchema.safeParse(detailJson.data).success).toBe(true);
-    expect(detailJson.data.operationsAvailable).toBe(false);
+    expect(detailJson.data.operationsAvailable).toBe(true);
 
     // Out-of-scope recommendation ID returns 403 (not 404 or data leakage)
     const demoBRecId = recommendationIdentity(facilityByCode["DEMO-B"], med02Id);
@@ -552,7 +552,7 @@ describe.skipIf(!db || !baseUrl)("Phase 3H database-backed logistics & redistrib
     expect(revalOk.status).toBe(200);
     expect((await revalOk.json()).data).toMatchObject({
       eligible: true,
-      operationsAvailable: false,
+      operationsAvailable: true,
     });
 
     const revalExceeded = await officer(`/api/v1/redistribution/recommendations/${fefoRecId}/revalidate`, {

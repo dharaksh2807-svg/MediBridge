@@ -185,6 +185,8 @@ export interface FacilityDirectoryRecord {
   hasColdChain: boolean;
   isInUserScope: boolean;
   corridors: FacilityCorridorSummary[];
+  metricsState?: "authoritative" | "loading" | "unavailable" | "restricted";
+  surplusMetricsAvailable?: boolean;
 }
 
 export interface FacilityOperationalDetail {

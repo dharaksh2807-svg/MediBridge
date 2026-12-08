@@ -44,12 +44,11 @@ import { cn, formatMinorCurrency } from "@/components/shared/utils";
 import { ConsumptionHistoryChart } from "./consumption-history-chart";
 import { FacilityHealthBadge, FacilityTypeBadge } from "./facility-badges";
 import {
-  FALLBACK_FACILITIES,
-  fetchFacilitiesDirectoryFromApi,
+  buildDirectoryRecordFromMetadata,
   fetchFacilityLedgerFromApi,
-  resolveFacilityDetail,
-} from "./mock-facilities-data";
-import { fetchLiveFacilityDetailPatch } from "./live-hydration";
+  fetchLiveFacilitiesDirectoryFromApi,
+  fetchLiveFacilityDetailPatch,
+} from "./live-hydration";
 import { ShellSyncBridge, type ShellBridgeState } from "./shell-sync-bridge";
 import type {
   FacilityDTO,
@@ -86,6 +85,7 @@ function parseTab(raw?: string): FacilityDetailTab {
 interface FacilityDetailViewProps {
   facilityIdOrCode: string;
   initialFacilities?: FacilityDTO[];
+  initialDetail?: FacilityOperationalDetail | null;
   principalScope: PrincipalViewScope;
   initialTab?: string;
 }
@@ -93,14 +93,15 @@ interface FacilityDetailViewProps {
 export function FacilityDetailView({
   facilityIdOrCode,
   initialFacilities,
+  initialDetail = null,
   principalScope,
   initialTab,
 }: FacilityDetailViewProps) {
   const [facilities, setFacilities] = React.useState<FacilityDTO[]>(
-    () =>
-      initialFacilities && initialFacilities.length > 0
-        ? initialFacilities
-        : FALLBACK_FACILITIES,
+    () => initialFacilities ?? [],
+  );
+  const [facilitiesLoaded, setFacilitiesLoaded] = React.useState(
+    initialFacilities !== undefined,
   );
   const [activeTab, setActiveTab] = React.useState<FacilityDetailTab>(() =>
     parseTab(initialTab),
@@ -117,28 +118,35 @@ export function FacilityDetailView({
   >("ALL");
 
   const [liveLedger, setLiveLedger] = React.useState<LedgerEntryDTO[] | null>(
-    null,
+    () => initialDetail?.recentLedger ?? null,
   );
-  const [ledgerLiveSource, setLedgerLiveSource] = React.useState(false);
+  const [ledgerLiveSource, setLedgerLiveSource] = React.useState(
+    Boolean(initialDetail),
+  );
   const [livePatch, setLivePatch] = React.useState<Partial<
     Pick<
       FacilityOperationalDetail,
       "summary" | "stockSummary" | "activeShortages" | "expiryAlerts" | "transfers"
     >
   > | null>(null);
+  const [detailLoadState, setDetailLoadState] = React.useState<
+    "loading" | "loaded" | "error"
+  >(() => (initialDetail ? "loaded" : "loading"));
 
   const handleShellSync = React.useCallback((_state: ShellBridgeState) => {
     void _state;
   }, []);
 
   React.useEffect(() => {
+    if (initialFacilities !== undefined) return;
     let active = true;
     async function syncFromApi() {
-      if (!initialFacilities || initialFacilities.length === 0) {
-        const result = await fetchFacilitiesDirectoryFromApi();
-        if (!active) return;
+      const result = await fetchLiveFacilitiesDirectoryFromApi();
+      if (!active) return;
+      if (result.live) {
         setFacilities(result.facilities);
       }
+      setFacilitiesLoaded(true);
     }
     void syncFromApi();
     return () => {
@@ -146,10 +154,24 @@ export function FacilityDetailView({
     };
   }, [initialFacilities]);
 
-  const detail = React.useMemo(
-    () => resolveFacilityDetail(facilityIdOrCode, facilities, principalScope),
-    [facilityIdOrCode, facilities, principalScope],
-  );
+  const matchedFacility = React.useMemo(() => {
+    const normalized = facilityIdOrCode.trim();
+    return (
+      facilities.find(
+        (f) =>
+          f.id === normalized ||
+          f.code.toUpperCase() === normalized.toUpperCase(),
+      ) ?? null
+    );
+  }, [facilityIdOrCode, facilities]);
+
+  const isInUserScope = React.useMemo(() => {
+    if (!matchedFacility) return false;
+    return (
+      principalScope.globalScope ||
+      principalScope.facilityIds.includes(matchedFacility.id)
+    );
+  }, [matchedFacility, principalScope]);
 
   // Sync tab selection to URL query string
   const selectTab = React.useCallback((tab: FacilityDetailTab) => {
@@ -169,17 +191,23 @@ export function FacilityDetailView({
 
   // Fetch real ledger rows and live operational intelligence when facility is in user scope
   React.useEffect(() => {
-    if (!detail || !detail.summary.isInUserScope) return;
+    if (!matchedFacility || !isInUserScope || initialDetail) return;
     let active = true;
-    const facId = detail.summary.facility.id;
-    const facCode = detail.summary.facility.code;
+    const facId = matchedFacility.id;
+    const facCode = matchedFacility.code;
+    const baseSummary = buildDirectoryRecordFromMetadata(
+      matchedFacility,
+      principalScope,
+      "loading",
+    );
     async function loadLiveOperationalData() {
+      setDetailLoadState("loading");
       const [ledgerRes, patch] = await Promise.all([
         fetchFacilityLedgerFromApi(facId),
         fetchLiveFacilityDetailPatch({
           facilityId: facId,
           facilityCode: facCode,
-          baseDetail: detail!,
+          baseSummary,
           principalScope,
         }),
       ]);
@@ -190,15 +218,40 @@ export function FacilityDetailView({
       }
       if (patch) {
         setLivePatch(patch);
+        setDetailLoadState("loaded");
+      } else {
+        setDetailLoadState("error");
       }
     }
     void loadLiveOperationalData();
     return () => {
       active = false;
     };
-  }, [detail, principalScope]);
+  }, [matchedFacility, isInUserScope, initialDetail, principalScope]);
 
-  if (!detail) {
+  if (!matchedFacility && !facilitiesLoaded) {
+    return (
+      <PageContainer
+        title="Loading Facility..."
+        actions={
+          <Button variant="outline" size="sm" asChild>
+            <Link href="/facilities">
+              <ArrowLeft className="size-3.5" aria-hidden="true" />
+              Back to Directory
+            </Link>
+          </Button>
+        }
+      >
+        <Card>
+          <CardContent className="py-10 text-center text-sm text-[#475569]">
+            Loading authoritative facility metadata...
+          </CardContent>
+        </Card>
+      </PageContainer>
+    );
+  }
+
+  if (!matchedFacility) {
     return (
       <PageContainer
         title="Facility Not Found"
@@ -222,15 +275,29 @@ export function FacilityDetailView({
     );
   }
 
-  const summary = livePatch?.summary ?? detail.summary;
-  const stockSummary = livePatch?.stockSummary ?? detail.stockSummary;
-  const activeShortages = livePatch?.activeShortages ?? detail.activeShortages;
-  const expiryAlerts = livePatch?.expiryAlerts ?? detail.expiryAlerts;
-  const consumptionSeries = detail.consumptionSeries;
-  const transfers = livePatch?.transfers ?? detail.transfers;
-  const recentLedger = detail.recentLedger;
+  const fallbackSummary = buildDirectoryRecordFromMetadata(
+    matchedFacility,
+    principalScope,
+    !isInUserScope
+      ? "restricted"
+      : detailLoadState === "error"
+        ? "unavailable"
+        : "loading",
+  );
+  const summary =
+    livePatch?.summary ?? initialDetail?.summary ?? fallbackSummary;
+  const hasOperationalData =
+    isInUserScope && (initialDetail !== null || livePatch !== null);
+  const stockSummary =
+    livePatch?.stockSummary ?? initialDetail?.stockSummary ?? [];
+  const activeShortages =
+    livePatch?.activeShortages ?? initialDetail?.activeShortages ?? [];
+  const expiryAlerts =
+    livePatch?.expiryAlerts ?? initialDetail?.expiryAlerts ?? [];
+  const consumptionSeries = initialDetail?.consumptionSeries ?? [];
+  const transfers = livePatch?.transfers ?? initialDetail?.transfers ?? [];
   const { facility } = summary;
-  const displayLedger = liveLedger ?? recentLedger;
+  const displayLedger = liveLedger ?? initialDetail?.recentLedger ?? [];
 
   const filteredStockRows = stockSummary.filter((row) => {
     if (
@@ -632,27 +699,27 @@ export function FacilityDetailView({
     {
       id: "stock",
       label: "Medicine Stock Summary",
-      count: summary.isInUserScope ? stockSummary.length : undefined,
+      count: hasOperationalData ? stockSummary.length : undefined,
     },
     {
       id: "shortages",
       label: "Active Shortages",
-      count: summary.isInUserScope ? activeShortages.length : undefined,
+      count: hasOperationalData ? activeShortages.length : undefined,
     },
     {
       id: "expiry",
       label: "Expiry Alerts",
-      count: summary.isInUserScope ? expiryAlerts.length : undefined,
+      count: hasOperationalData ? expiryAlerts.length : undefined,
     },
     {
       id: "consumption",
       label: "Consumption History",
-      count: summary.isInUserScope ? consumptionSeries.length : undefined,
+      count: hasOperationalData ? consumptionSeries.length : undefined,
     },
     {
       id: "transfers",
       label: "Transfers",
-      count: summary.isInUserScope ? transfers.length : undefined,
+      count: hasOperationalData ? transfers.length : undefined,
     },
   ];
 
@@ -664,10 +731,14 @@ export function FacilityDetailView({
       badge={
         <div className="flex flex-wrap items-center gap-1.5">
           <FacilityTypeBadge type={facility.type} />
-          {summary.isInUserScope ? (
-            <FacilityHealthBadge status={summary.healthStatus} />
-          ) : (
+          {!summary.isInUserScope ? (
             <StatusBadge tone="caution" label="Scope Restricted" compact />
+          ) : summary.metricsState === "loading" ? (
+            <StatusBadge tone="neutral" label="Loading Metrics..." compact />
+          ) : summary.metricsState === "unavailable" ? (
+            <StatusBadge tone="neutral" label="Metrics Unavailable" compact />
+          ) : (
+            <FacilityHealthBadge status={summary.healthStatus} />
           )}
           {summary.isInUserScope ? (
             <StatusBadge tone="ai" label="Assigned Scope" />
@@ -717,11 +788,23 @@ export function FacilityDetailView({
       <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
         <KpiStatCard
           label="Stocked Medicines"
-          value={summary.isInUserScope ? summary.stockedMedicineCount : "Restricted"}
+          value={
+            !summary.isInUserScope
+              ? "Restricted"
+              : !hasOperationalData
+                ? detailLoadState === "error"
+                  ? "Unavailable"
+                  : "Loading..."
+                : summary.stockedMedicineCount
+          }
           sublabel={
-            summary.isInUserScope
-              ? `${summary.totalUsableUnits.toLocaleString()} usable units`
-              : "Authorised facility scope required"
+            !summary.isInUserScope
+              ? "Authorised facility scope required"
+              : !hasOperationalData
+                ? detailLoadState === "error"
+                  ? "Operational metrics unavailable"
+                  : "Syncing live inventory..."
+                : `${summary.totalUsableUnits.toLocaleString()} usable units`
           }
           tone="neutral"
           provenance="VERIFIED"
@@ -730,21 +813,29 @@ export function FacilityDetailView({
         <KpiStatCard
           label="Active Shortages"
           value={
-            summary.isInUserScope
-              ? summary.criticalShortageCount + summary.highShortageCount
-              : "Restricted"
+            !summary.isInUserScope
+              ? "Restricted"
+              : !hasOperationalData
+                ? detailLoadState === "error"
+                  ? "Unavailable"
+                  : "Loading..."
+                : summary.criticalShortageCount + summary.highShortageCount
           }
           statusLabel={
             !summary.isInUserScope
               ? "Scope Restricted"
-              : summary.criticalShortageCount > 0
-                ? `${summary.criticalShortageCount} Critical Imminent`
-                : summary.highShortageCount > 0
-                  ? `${summary.highShortageCount} High Risk`
-                  : "Thresholds Met"
+              : !hasOperationalData
+                ? detailLoadState === "error"
+                  ? "Metrics Unavailable"
+                  : "Loading..."
+                : summary.criticalShortageCount > 0
+                  ? `${summary.criticalShortageCount} Critical Imminent`
+                  : summary.highShortageCount > 0
+                    ? `${summary.highShortageCount} High Risk`
+                    : "Thresholds Met"
           }
           tone={
-            !summary.isInUserScope
+            !summary.isInUserScope || !hasOperationalData
               ? "neutral"
               : summary.criticalShortageCount > 0
                 ? "critical"
@@ -758,21 +849,29 @@ export function FacilityDetailView({
         <KpiStatCard
           label="Expiry Alerts (≤30d)"
           value={
-            summary.isInUserScope
-              ? summary.expiringBatchCount + summary.expiredBatchCount
-              : "Restricted"
+            !summary.isInUserScope
+              ? "Restricted"
+              : !hasOperationalData
+                ? detailLoadState === "error"
+                  ? "Unavailable"
+                  : "Loading..."
+                : summary.expiringBatchCount + summary.expiredBatchCount
           }
           statusLabel={
             !summary.isInUserScope
               ? "Scope Restricted"
-              : summary.expiredBatchCount > 0
-                ? `${summary.expiredBatchCount} Expired · ${summary.expiringBatchCount} Near`
-                : summary.expiringBatchCount > 0
-                  ? `${summary.expiringBatchCount} Batches Expiring`
-                  : "No Near-Term Expiry"
+              : !hasOperationalData
+                ? detailLoadState === "error"
+                  ? "Metrics Unavailable"
+                  : "Loading..."
+                : summary.expiredBatchCount > 0
+                  ? `${summary.expiredBatchCount} Expired · ${summary.expiringBatchCount} Near`
+                  : summary.expiringBatchCount > 0
+                    ? `${summary.expiringBatchCount} Batches Expiring`
+                    : "No Near-Term Expiry"
           }
           tone={
-            !summary.isInUserScope
+            !summary.isInUserScope || !hasOperationalData
               ? "neutral"
               : summary.expiredBatchCount > 0
                 ? "critical"
@@ -785,15 +884,38 @@ export function FacilityDetailView({
         />
         <KpiStatCard
           label="Donor Surplus & Transfers"
-          value={summary.isInUserScope ? summary.surplusTotalUnits : "Restricted"}
-          unit={summary.isInUserScope ? "units" : undefined}
+          value={
+            !summary.isInUserScope
+              ? "Restricted"
+              : !hasOperationalData
+                ? detailLoadState === "error"
+                  ? "Unavailable"
+                  : "Loading..."
+                : summary.surplusMetricsAvailable === false
+                  ? "Unavailable"
+                  : summary.surplusTotalUnits
+          }
+          unit={
+            summary.isInUserScope &&
+            hasOperationalData &&
+            summary.surplusMetricsAvailable !== false
+              ? "units"
+              : undefined
+          }
           statusLabel={
-            summary.isInUserScope
-              ? `${summary.pendingIncomingCount} in · ${summary.pendingOutgoingCount} out`
-              : "Scope Restricted"
+            !summary.isInUserScope
+              ? "Scope Restricted"
+              : !hasOperationalData
+                ? detailLoadState === "error"
+                  ? "Metrics Unavailable"
+                  : "Loading..."
+                : `${summary.pendingIncomingCount} in · ${summary.pendingOutgoingCount} out`
           }
           tone={
-            summary.isInUserScope && summary.surplusTotalUnits > 0
+            summary.isInUserScope &&
+            hasOperationalData &&
+            summary.surplusMetricsAvailable !== false &&
+            summary.surplusTotalUnits > 0
               ? "surplus"
               : "neutral"
           }
@@ -908,23 +1030,35 @@ export function FacilityDetailView({
                 <div className="space-y-1.5 border-t border-[#E2E8F0] pt-3">
                   <div className="flex items-center justify-between text-xs">
                     <span className="font-semibold text-[#475569]">
-                      Storage Utilization (Simulated)
+                      Storage Utilization
                     </span>
                     <span className="mb-tabular font-bold text-[#0F172A]">
-                      {summary.storageUtilizationPct}%
+                      {!summary.isInUserScope
+                        ? "Restricted"
+                        : summary.metricsState === "loading"
+                          ? "Loading..."
+                          : summary.storageUtilizationPct < 0
+                            ? "Unavailable"
+                            : `${summary.storageUtilizationPct}%`}
                     </span>
                   </div>
                   <div className="h-2 overflow-hidden rounded-full bg-[#E2E8F0]">
                     <div
                       className="h-full rounded-full bg-[#1E40AF]"
-                      style={{ width: `${summary.storageUtilizationPct}%` }}
+                      style={{
+                        width:
+                          !summary.isInUserScope ||
+                          summary.storageUtilizationPct < 0
+                            ? "0%"
+                            : `${summary.storageUtilizationPct}%`,
+                      }}
                     />
                   </div>
                 </div>
               </CardContent>
             </Card>
 
-            {/* Simulated Logistics Corridors */}
+            {/* Persisted Supply Corridors */}
             <Card className="lg:col-span-7">
               <CardHeader>
                 <div>
@@ -933,13 +1067,26 @@ export function FacilityDetailView({
                     <span>Primary Supply Corridors</span>
                   </CardTitle>
                   <CardDescription>
-                    Haversine straight-line vs. simulated road distance & ETA
+                    Haversine straight-line vs. cached road distance & ETA
                   </CardDescription>
                 </div>
                 <ProvenanceBadge provenance="SIMULATED" compact />
               </CardHeader>
               <CardContent className="space-y-3">
-                {summary.corridors.map((corridor) => (
+                {!summary.isInUserScope ? (
+                  <p className="text-xs text-[#64748B]">
+                    Operational corridor records for {facility.code} require active facility membership or PLATFORM_ADMIN.
+                  </p>
+                ) : !hasOperationalData && detailLoadState === "loading" ? (
+                  <p className="text-xs text-[#64748B]">
+                    Loading persisted supply corridors...
+                  </p>
+                ) : summary.corridors.length === 0 ? (
+                  <p className="text-xs text-[#64748B]">
+                    No persisted supply corridors recorded for this facility.
+                  </p>
+                ) : (
+                  summary.corridors.map((corridor) => (
                   <div
                     key={`${corridor.partnerCode}-${corridor.direction}`}
                     className="flex flex-col gap-2 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] p-3 sm:flex-row sm:items-center sm:justify-between"
@@ -984,13 +1131,20 @@ export function FacilityDetailView({
                       </span>
                     </div>
                   </div>
-                ))}
+                ))
+                )}
               </CardContent>
             </Card>
           </div>
 
           {/* Operational Snapshots on Overview when In Scope */}
           {summary.isInUserScope ? (
+            !hasOperationalData ? (
+              <OperationalPendingCard
+                facilityCode={facility.code}
+                state={detailLoadState === "error" ? "unavailable" : "loading"}
+              />
+            ) : (
             <>
               <div className="grid gap-5 lg:grid-cols-2">
                 {/* Active Shortages Quick Card */}
@@ -1115,12 +1269,16 @@ export function FacilityDetailView({
                     </CardDescription>
                   </div>
                   <ProvenanceBadge
-                    provenance={ledgerLiveSource ? "VERIFIED" : "SIMULATED"}
+                    provenance={ledgerLiveSource ? "VERIFIED" : "ESTIMATED"}
                     compact
                   />
                 </CardHeader>
                 <CardContent>
-                  {displayLedger.length === 0 ? (
+                  {liveLedger === null && detailLoadState === "loading" ? (
+                    <p className="py-4 text-xs text-[#64748B]">
+                      Loading facility ledger movements...
+                    </p>
+                  ) : displayLedger.length === 0 ? (
                     <EmptyState
                       title="No recent ledger events"
                       description="Ledger mutations will appear here once stock receipts or consumption occur."
@@ -1169,6 +1327,7 @@ export function FacilityDetailView({
                 </CardContent>
               </Card>
             </>
+            )
           ) : (
             <ScopeRestrictedOperationalCard facilityCode={facility.code} />
           )}
@@ -1177,7 +1336,14 @@ export function FacilityDetailView({
 
       {/* Tab Panel: Medicine Stock Summary */}
       {activeTab === "stock" ? (
-        summary.isInUserScope ? (
+        !summary.isInUserScope ? (
+          <ScopeRestrictedOperationalCard facilityCode={facility.code} />
+        ) : !hasOperationalData ? (
+          <OperationalPendingCard
+            facilityCode={facility.code}
+            state={detailLoadState === "error" ? "unavailable" : "loading"}
+          />
+        ) : (
           <DataTable
             data={filteredStockRows}
             columns={stockColumns}
@@ -1227,15 +1393,19 @@ export function FacilityDetailView({
               },
             }}
           />
-        ) : (
-          <ScopeRestrictedOperationalCard facilityCode={facility.code} />
         )
       ) : null}
 
       {/* Tab Panel: Active Shortages */}
       {activeTab === "shortages" ? (
-        summary.isInUserScope ? (
-          activeShortages.length === 0 ? (
+        !summary.isInUserScope ? (
+          <ScopeRestrictedOperationalCard facilityCode={facility.code} />
+        ) : !hasOperationalData ? (
+          <OperationalPendingCard
+            facilityCode={facility.code}
+            state={detailLoadState === "error" ? "unavailable" : "loading"}
+          />
+        ) : activeShortages.length === 0 ? (
             <EmptyState
               variant="healthy"
               title="No active shortages at this facility"
@@ -1248,14 +1418,18 @@ export function FacilityDetailView({
               ))}
             </div>
           )
-        ) : (
-          <ScopeRestrictedOperationalCard facilityCode={facility.code} />
-        )
       ) : null}
 
       {/* Tab Panel: Expiry Alerts */}
       {activeTab === "expiry" ? (
-        summary.isInUserScope ? (
+        !summary.isInUserScope ? (
+          <ScopeRestrictedOperationalCard facilityCode={facility.code} />
+        ) : !hasOperationalData ? (
+          <OperationalPendingCard
+            facilityCode={facility.code}
+            state={detailLoadState === "error" ? "unavailable" : "loading"}
+          />
+        ) : (
           <DataTable
             data={expiryAlerts}
             columns={expiryColumns}
@@ -1267,23 +1441,33 @@ export function FacilityDetailView({
               description: "No batches at this facility expire within the 60-day monitoring window.",
             }}
           />
-        ) : (
-          <ScopeRestrictedOperationalCard facilityCode={facility.code} />
         )
       ) : null}
 
       {/* Tab Panel: Consumption History */}
       {activeTab === "consumption" ? (
-        summary.isInUserScope ? (
-          <ConsumptionHistoryChart seriesList={consumptionSeries} />
-        ) : (
+        !summary.isInUserScope ? (
           <ScopeRestrictedOperationalCard facilityCode={facility.code} />
+        ) : !hasOperationalData ? (
+          <OperationalPendingCard
+            facilityCode={facility.code}
+            state={detailLoadState === "error" ? "unavailable" : "loading"}
+          />
+        ) : (
+          <ConsumptionHistoryChart seriesList={consumptionSeries} />
         )
       ) : null}
 
       {/* Tab Panel: Incoming & Outgoing Transfers */}
       {activeTab === "transfers" ? (
-        summary.isInUserScope ? (
+        !summary.isInUserScope ? (
+          <ScopeRestrictedOperationalCard facilityCode={facility.code} />
+        ) : !hasOperationalData ? (
+          <OperationalPendingCard
+            facilityCode={facility.code}
+            state={detailLoadState === "error" ? "unavailable" : "loading"}
+          />
+        ) : (
           <DataTable
             data={filteredTransfers}
             columns={transferColumns}
@@ -1339,8 +1523,6 @@ export function FacilityDetailView({
               description: "No incoming or outgoing transfers recorded for the chosen filter.",
             }}
           />
-        ) : (
-          <ScopeRestrictedOperationalCard facilityCode={facility.code} />
         )
       ) : null}
     </PageContainer>
@@ -1434,6 +1616,24 @@ function ShortageRowCard({
         </div>
       ) : null}
     </div>
+  );
+}
+
+function OperationalPendingCard({
+  facilityCode,
+  state,
+}: {
+  facilityCode: string;
+  state: "loading" | "unavailable";
+}) {
+  return (
+    <Card>
+      <CardContent className="py-10 text-center text-sm text-[#475569]">
+        {state === "loading"
+          ? `Loading authoritative operational metrics for ${facilityCode}...`
+          : `Operational snapshot for ${facilityCode} is currently unavailable.`}
+      </CardContent>
+    </Card>
   );
 }
 

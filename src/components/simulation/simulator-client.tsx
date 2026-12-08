@@ -70,6 +70,7 @@ interface SimulationRunSummary {
 export interface SimulatorClientProps {
   facilities: FacilityOption[];
   isAdmin: boolean;
+  canRunSimulation?: boolean;
 }
 
 function formatSignedDelta(value: number | null | undefined, suffix = ""): string {
@@ -168,7 +169,10 @@ function resolveSimulationDetails(run: SimulationRunSummary | null): ResolvedSim
   };
 }
 
-export function SimulatorClient({ facilities }: SimulatorClientProps) {
+export function SimulatorClient({
+  facilities,
+  canRunSimulation = true,
+}: SimulatorClientProps) {
   const [runs, setRuns] = React.useState<SimulationRunSummary[]>([]);
   const [runDetailsById, setRunDetailsById] = React.useState<
     Record<string, SimulationRunSummary>
@@ -249,6 +253,10 @@ export function SimulatorClient({ facilities }: SimulatorClientProps) {
   async function handleRunSimulation(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
+    if (!canRunSimulation) {
+      setError("Read-only AUDITOR role cannot create or persist simulation runs.");
+      return;
+    }
 
     const trimmedName = name.trim();
     if (!trimmedName) {
@@ -387,6 +395,16 @@ export function SimulatorClient({ facilities }: SimulatorClientProps) {
         </span>
       </div>
 
+      {!canRunSimulation ? (
+        <div className="mb-4">
+          <ErrorBanner
+            tone="caution"
+            title="Read-only scope for simulation execution"
+            message="AUDITOR principals can inspect permitted simulation runs, but cannot create or persist new SimulationRun records. Server APIs enforce authorization."
+          />
+        </div>
+      ) : null}
+
       {error ? (
         <div className="mb-4">
           <ErrorBanner title="Simulation Error" message={error} />
@@ -419,7 +437,8 @@ export function SimulatorClient({ facilities }: SimulatorClientProps) {
                   type="text"
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+                  disabled={!canRunSimulation || submitting}
+                  className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm disabled:bg-slate-100 disabled:text-slate-500"
                   required
                 />
               </div>
@@ -436,7 +455,8 @@ export function SimulatorClient({ facilities }: SimulatorClientProps) {
                   name="facilityId"
                   value={facilityId}
                   onChange={(e) => setFacilityId(e.target.value)}
-                  className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+                  disabled={!canRunSimulation || submitting}
+                  className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm disabled:bg-slate-100 disabled:text-slate-500"
                 >
                   <option value="">All Authorized Facilities</option>
                   {facilities.map((f) => (
@@ -466,7 +486,8 @@ export function SimulatorClient({ facilities }: SimulatorClientProps) {
                         | "SUPPLIER_DELIVERY_DELAY",
                     )
                   }
-                  className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+                  disabled={!canRunSimulation || submitting}
+                  className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm disabled:bg-slate-100 disabled:text-slate-500"
                 >
                   <option value="DEMAND_INCREASE">Demand Increase (Surge)</option>
                   <option value="EMERGENCY_CONSUMPTION_INCREASE">
@@ -495,7 +516,8 @@ export function SimulatorClient({ facilities }: SimulatorClientProps) {
                     step={1}
                     value={delayDays}
                     onChange={(e) => setDelayDays(e.target.value)}
-                    className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+                    disabled={!canRunSimulation || submitting}
+                    className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm disabled:bg-slate-100 disabled:text-slate-500"
                     required
                   />
                 </div>
@@ -516,15 +538,20 @@ export function SimulatorClient({ facilities }: SimulatorClientProps) {
                     max={20}
                     value={multiplier}
                     onChange={(e) => setMultiplier(e.target.value)}
-                    className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+                    disabled={!canRunSimulation || submitting}
+                    className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm disabled:bg-slate-100 disabled:text-slate-500"
                     required
                   />
                 </div>
               )}
 
-              <Button type="submit" disabled={submitting}>
+              <Button type="submit" disabled={!canRunSimulation || submitting}>
                 <Play className="mr-1.5 size-4" aria-hidden="true" />
-                {submitting ? "Running Isolated Simulation..." : "Run Simulation"}
+                {!canRunSimulation
+                  ? "Read-Only Access"
+                  : submitting
+                    ? "Running Isolated Simulation..."
+                    : "Run Simulation"}
               </Button>
             </form>
           </CardContent>

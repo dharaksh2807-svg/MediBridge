@@ -396,6 +396,15 @@ export function normalizeApiRecommendation(
       ),
     },
     dataSource: "api",
+    operationsAvailable:
+      typeof obj.operationsAvailable === "boolean"
+        ? obj.operationsAvailable
+        : undefined,
+    ...(obj.safety && typeof obj.safety === "object"
+      ? {
+          safety: obj.safety as RedistributionRecommendationRecord["safety"],
+        }
+      : {}),
   };
 }
 

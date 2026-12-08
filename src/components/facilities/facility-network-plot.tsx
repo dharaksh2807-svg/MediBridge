@@ -10,6 +10,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/shared/card";
+import { StatusBadge } from "@/components/shared/status-badge";
 import { ProvenanceBadge } from "@/components/shared/status-badge";
 import { cn } from "@/components/shared/utils";
 import {
@@ -192,7 +193,13 @@ export function FacilityNetworkPlot({
               const lat = record.facility.latitude!;
               const lng = record.facility.longitude!;
               const { x, y } = projectPoint(lat, lng);
-              const fill = HEALTH_FILL[record.healthStatus];
+              const hasAuthoritativeHealth =
+                record.isInUserScope &&
+                (record.metricsState === undefined ||
+                  record.metricsState === "authoritative");
+              const fill = hasAuthoritativeHealth
+                ? HEALTH_FILL[record.healthStatus]
+                : "#64748B";
               const isSelected = activeRecord?.facility.id === record.facility.id;
               const isDepot = record.facility.type.includes("DEPOT");
               const isClinic =
@@ -205,7 +212,11 @@ export function FacilityNetworkPlot({
                   transform={`translate(${x}, ${y})`}
                   role="button"
                   tabIndex={0}
-                  aria-label={`${record.facility.code} ${record.facility.name}, ${record.healthStatus}`}
+                  aria-label={
+                    hasAuthoritativeHealth
+                      ? `${record.facility.code} ${record.facility.name}, ${record.healthStatus}`
+                      : `${record.facility.code} ${record.facility.name}, ${record.isInUserScope ? "Pending metrics" : "Scope Restricted"}`
+                  }
                   onClick={() => {
                     setHoveredId(record.facility.id);
                     onSelectFacility?.(record.facility.id);
@@ -352,7 +363,15 @@ export function FacilityNetworkPlot({
                     {activeRecord.facility.code}
                   </span>
                   <FacilityTypeBadge type={activeRecord.facility.type} compact />
-                  <FacilityHealthBadge status={activeRecord.healthStatus} compact />
+                  {!activeRecord.isInUserScope ? (
+                    <StatusBadge tone="neutral" label="Scope Restricted" compact />
+                  ) : activeRecord.metricsState === "loading" ? (
+                    <StatusBadge tone="neutral" label="Loading..." compact />
+                  ) : activeRecord.metricsState === "unavailable" ? (
+                    <StatusBadge tone="neutral" label="Unavailable" compact />
+                  ) : (
+                    <FacilityHealthBadge status={activeRecord.healthStatus} compact />
+                  )}
                 </div>
                 <p className="mt-1 text-sm font-semibold text-[#0F172A]">
                   {activeRecord.facility.name}
@@ -373,16 +392,34 @@ export function FacilityNetworkPlot({
             </div>
 
             <div className="flex flex-wrap items-center gap-2 pt-1">
-              <ShortageIndicatorBadge
-                criticalCount={activeRecord.criticalShortageCount}
-                highCount={activeRecord.highShortageCount}
-                compact
-              />
-              <SurplusIndicatorBadge
-                surplusUnits={activeRecord.surplusTotalUnits}
-                surplusSkuCount={activeRecord.surplusSkuCount}
-                compact
-              />
+              {!activeRecord.isInUserScope ? (
+                <span className="text-xs text-[#64748B]">
+                  Authorised facility scope required for operational indicators
+                </span>
+              ) : activeRecord.metricsState === "loading" ? (
+                <span className="text-xs text-[#64748B]">
+                  Loading operational metrics...
+                </span>
+              ) : activeRecord.metricsState === "unavailable" ? (
+                <span className="text-xs text-[#64748B]">
+                  Operational metrics unavailable
+                </span>
+              ) : (
+                <>
+                  <ShortageIndicatorBadge
+                    criticalCount={activeRecord.criticalShortageCount}
+                    highCount={activeRecord.highShortageCount}
+                    compact
+                  />
+                  {activeRecord.surplusMetricsAvailable !== false ? (
+                    <SurplusIndicatorBadge
+                      surplusUnits={activeRecord.surplusTotalUnits}
+                      surplusSkuCount={activeRecord.surplusSkuCount}
+                      compact
+                    />
+                  ) : null}
+                </>
+              )}
               {activeRecord.hasColdChain ? (
                 <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[#075985]">
                   <Snowflake className="size-3" aria-hidden="true" />

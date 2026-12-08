@@ -889,16 +889,41 @@ describe.skipIf(!db)("Phase 4A PostgreSQL transfer lifecycle", () => {
   );
   it("honors fixed reservation expiry, required-by cap and authorized explicit extension", async () => {
     const f = await fixture();
-    let t = await createTransfer(f.requesterCtx, {
+    let capped = await createTransfer(f.requesterCtx, {
       ...f.proposal(),
       requiredBy: "2026-12-06T12:00:00Z",
+    });
+    await transitionTransfer(f.requesterCtx, capped.id, "submit", op());
+    capped = await transitionTransfer(f.manager, capped.id, "approve", {
+      approvedQuantity: 40,
+      ...op(),
+    });
+    expect(capped.reservationExpiresAt).toBe("2026-12-06T12:00:00.000Z");
+    const cappedAtExpiry = f.context(
+      ["FACILITY_MANAGER"],
+      f.approver.id,
+      [f.donor.id],
+      capped.reservationExpiresAt!,
+    );
+    await expect(
+      transitionTransfer(cappedAtExpiry, capped.id, "dispatch", op()),
+    ).rejects.toMatchObject({ code: "RESERVATION_EXPIRED" });
+    const pastReqBy = { ...op(), reservationExpiresAt: "2026-12-09T00:00:00Z" };
+    await expect(
+      transitionTransfer(cappedAtExpiry, capped.id, "extend-reservation", pastReqBy),
+    ).rejects.toMatchObject({ status: 422 });
+    await noEffects(pastReqBy.idempotencyKey);
+
+    let t = await createTransfer(f.requesterCtx, {
+      ...f.proposal(),
+      requiredBy: "2026-12-10T00:00:00Z",
     });
     await transitionTransfer(f.requesterCtx, t.id, "submit", op());
     t = await transitionTransfer(f.manager, t.id, "approve", {
       approvedQuantity: 40,
       ...op(),
     });
-    expect(t.reservationExpiresAt).toBe("2026-12-06T12:00:00.000Z");
+    expect(t.reservationExpiresAt).toBe("2026-12-08T00:00:00.000Z");
     const later = f.context(
       ["FACILITY_MANAGER"],
       f.approver.id,

@@ -1,6 +1,9 @@
 import { redirect } from "next/navigation";
 import { FacilityDetailView } from "@/components/facilities";
-import { loadActiveFacilitiesSafe } from "@/components/facilities/server-facilities";
+import {
+  loadActiveFacilitiesSafe,
+  loadFacilityDetailSafe,
+} from "@/components/facilities/server-facilities";
 import { ApiFailure } from "@/server/api/errors";
 import { requirePrincipal } from "@/server/auth/session";
 
@@ -24,12 +27,14 @@ export default async function FacilityDetailPage({
     searchParams ? searchParams : Promise.resolve(undefined),
   ]);
 
+  const initialDetail = await loadFacilityDetailSafe(actor, id);
   const globalScope = actor.roles.includes("PLATFORM_ADMIN");
 
   return (
     <FacilityDetailView
       facilityIdOrCode={id}
       initialFacilities={facilities}
+      initialDetail={initialDetail}
       principalScope={{
         roles: actor.roles,
         facilityIds: actor.facilityIds,

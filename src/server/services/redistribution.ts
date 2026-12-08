@@ -170,6 +170,30 @@ export async function loadRedistribution(ctx: ServiceContext, rawQuery: unknown 
         candidates, createdAt: snapshot.asOf,
       };
       const facts = { recipient: calculation.facility.code, medicine: calculation.medicine.canonicalCode, requiredQuantity: recommendation.requiredQuantity, bestTransferQuantity: result.bestTransferQuantity, eligibleDonors: result.eligibleDonors.length, requiresHumanReview: result.requiresHumanReview, asOf: snapshot.asOf };
+      const safety = {
+        requiresHumanReview:
+          result.requiresHumanReview ||
+          calculation.forecast.forecast.dataQuality === "INSUFFICIENT" ||
+          calculation.uncertaintyFlags.includes("INBOUND_BATCH_EXPIRY_UNKNOWN") ||
+          calculation.uncertaintyFlags.includes("CONFIRMED_INBOUND_ETA_MISSING"),
+        feasibilityStatus: result.feasibilityStatus,
+        uncertaintyFlags: calculation.uncertaintyFlags,
+      };
+      const hasProposePermission =
+        ctx.actor.roles.includes("PLATFORM_ADMIN") ||
+        (ctx.actor.roles.some(
+          (r) => r === "FACILITY_MANAGER" || r === "INVENTORY_OFFICER",
+        ) &&
+          (ctx.actor.facilityIds.includes(calculation.facility.id) ||
+            result.eligibleDonors.some((d) =>
+              ctx.actor.facilityIds.includes(d.donorFacilityId),
+            )));
+      const hasEligibleTransfer = result.eligibleDonors.some(
+        (d) =>
+          d.feasible &&
+          d.transferQuantity > 0 &&
+          d.cost.source !== "INCOMPLETE",
+      );
       const record: RedistributionRecommendationRecord = {
         recommendation, code: `REC-${id.slice(0, 8).toUpperCase()}`, status: "OPEN", expiresAt: null,
         recipientFacility: calculation.facility, medicine: calculation.medicine,
@@ -187,8 +211,9 @@ export async function loadRedistribution(ctx: ServiceContext, rawQuery: unknown 
         candidateDetails: Object.fromEntries(evaluations.map(d => [d.donorFacilityId, displayDetails(d, donorCalculations.find(c => c.facility.id === d.donorFacilityId)!, calculation, profile, inScope(d.donorFacilityId))])),
         explanation: { provider: "DETERMINISTIC_TEMPLATE", generatedAt: snapshot.asOf, facts,
           text: `${facts.recipient} requires ${facts.requiredQuantity} units of ${facts.medicine}. ${facts.eligibleDonors} eligible donor options. Best transfer ${facts.bestTransferQuantity} units. ${result.explanations.map(e => e.message).join(" ")} Estimates use persisted synthetic inventory, inclusive local expiry, configured safety policies and simulated transport pricing.` },
-        dataSource: "api", operationsAvailable: false,
-        safety: { requiresHumanReview: result.requiresHumanReview || calculation.forecast.forecast.dataQuality === "INSUFFICIENT" || calculation.uncertaintyFlags.includes("INBOUND_BATCH_EXPIRY_UNKNOWN") || calculation.uncertaintyFlags.includes("CONFIRMED_INBOUND_ETA_MISSING"), feasibilityStatus: result.feasibilityStatus, uncertaintyFlags: calculation.uncertaintyFlags },
+        dataSource: "api",
+        operationsAvailable: hasProposePermission && !safety.requiresHumanReview && hasEligibleTransfer,
+        safety,
       };
       records.push(record);
     }
@@ -200,7 +225,7 @@ export async function loadRedistribution(ctx: ServiceContext, rawQuery: unknown 
       asOf: snapshot.asOf, currency: "INR", recommendations: query.status && query.status !== "OPEN" ? [] : records,
       routingHealth: records.some(r => r.recommendation.candidates.some(c => c.route.source === "OSRM" || c.route.source === "OTHER_PROVIDER")) ? "OSRM_LIVE" : records.some(r => r.recommendation.candidates.some(c => (c.route.source === "SIMULATED" || c.route.originalSource === "SIMULATED"))) ? "SIMULATED_FALLBACK" : "UNAVAILABLE",
       dataSource: "api", unavailable: snapshot.unavailable.filter(u => inScope(u.facilityId)),
-      endpointStatusNote: "Database-backed advisory calculations. Transfer submission, approval, dispatch and receipt await Phase 4.",
+      endpointStatusNote: "Database-backed advisory calculations. Eligible transfer proposals and transitions are active via /api/v1/transfers with RBAC and safety validation.",
     };
   };
   return txOverride ? load(txOverride) : readSnapshot(ctx, load);
@@ -251,5 +276,5 @@ export async function revalidateRecommendation(ctx: ServiceContext, id: string, 
     fail(409, "RECOMMENDATION_INELIGIBLE", "Fresh safety evaluation does not permit this quantity.");
   if (record.safety?.requiresHumanReview || candidate.cost.source === "INCOMPLETE")
     fail(422, "HUMAN_REVIEW_REQUIRED", "Missing safety or transport evidence requires human review.");
-  return { asOf: record.recommendation.createdAt, eligible: true, candidate, operationsAvailable: false };
+  return { asOf: record.recommendation.createdAt, eligible: true, candidate, operationsAvailable: true };
 }

@@ -9,7 +9,10 @@ import {
   InMemorySimulationStore,
   type SimulationWorldSnapshot,
 } from "@/domain/simulation";
-import { requireScope } from "@/server/permissions/policy";
+import {
+  requireScope,
+  requireSimulationWrite,
+} from "@/server/permissions/policy";
 import { ApiFailure } from "@/server/api/errors";
 import { batchDTO, facilityDTO, medicineDTO } from "./dto";
 import {
@@ -209,6 +212,7 @@ export async function getSimulationById(ctx: ServiceContext, id: string) {
 }
 
 export async function executeSimulation(ctx: ServiceContext, rawBody: unknown) {
+  requireSimulationWrite(ctx.actor);
   const body = createSimulationSchema.parse(rawBody ?? {});
   if (body.facilityId) requireScope(ctx.actor, body.facilityId);
   const scenarios = body.scenarios as unknown as SimulationScenarioInput[];

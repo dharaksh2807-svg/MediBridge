@@ -1,6 +1,9 @@
 import { redirect } from "next/navigation";
 import { FacilityDirectoryView } from "@/components/facilities";
-import { loadActiveFacilitiesSafe } from "@/components/facilities/server-facilities";
+import {
+  loadActiveFacilitiesSafe,
+  loadDirectoryHealthSafe,
+} from "@/components/facilities/server-facilities";
 import { ApiFailure } from "@/server/api/errors";
 import { requirePrincipal } from "@/server/auth/session";
 
@@ -20,8 +23,9 @@ export default async function FacilitiesPage(props?: {
     throw error;
   });
 
-  const [facilities, query] = await Promise.all([
+  const [facilities, liveHealthMap, query] = await Promise.all([
     loadActiveFacilitiesSafe(),
+    loadDirectoryHealthSafe(actor),
     props?.searchParams ? props.searchParams : Promise.resolve(undefined),
   ]);
 
@@ -30,6 +34,7 @@ export default async function FacilitiesPage(props?: {
   return (
     <FacilityDirectoryView
       initialFacilities={facilities}
+      initialLiveHealthMap={liveHealthMap}
       principalScope={{
         roles: actor.roles,
         facilityIds: actor.facilityIds,

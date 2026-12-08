@@ -12,11 +12,13 @@ import type { MedicineDTO } from "@/contracts/dto";
 import type { ExpiryBatchItem, StockoutRiskItem } from "@/contracts/intelligence";
 import type {
   FacilityDirectoryRecord,
+  FacilityDTO,
   FacilityExpiryAlert,
   FacilityMedicineStockRow,
   FacilityOperationalDetail,
   FacilityShortageAlert,
   FacilityTransferRow,
+  LedgerEntryDTO,
   PrincipalViewScope,
 } from "./types";
 
@@ -57,17 +59,109 @@ export async function fetchExecutiveDirectoryHealth(
   }
 }
 
+export function buildDirectoryRecordFromMetadata(
+  facility: FacilityDTO,
+  scope: PrincipalViewScope,
+  metricsState: "loading" | "unavailable" | "restricted" = "loading",
+): FacilityDirectoryRecord {
+  const isInUserScope =
+    scope.globalScope || scope.facilityIds.includes(facility.id);
+  return {
+    facility,
+    region: facility.address ?? "Region unrecorded",
+    timezone: facility.timezone ?? "UTC",
+    healthStatus: "HEALTHY",
+    healthScore: -1,
+    storageUtilizationPct: -1,
+    stockedMedicineCount: 0,
+    totalPhysicalUnits: 0,
+    totalUsableUnits: 0,
+    criticalShortageCount: 0,
+    highShortageCount: 0,
+    expiringBatchCount: 0,
+    expiredBatchCount: 0,
+    surplusSkuCount: 0,
+    surplusTotalUnits: 0,
+    pendingIncomingCount: 0,
+    pendingOutgoingCount: 0,
+    minDaysOfSupply: null,
+    hasColdChain: facility.storageCapabilities.some((cap) =>
+      cap.toUpperCase().includes("COLD"),
+    ),
+    isInUserScope,
+    corridors: [],
+    metricsState: isInUserScope ? metricsState : "restricted",
+    surplusMetricsAvailable: false,
+  };
+}
+
+export async function fetchFacilityLedgerFromApi(facilityId: string): Promise<{
+  entries: LedgerEntryDTO[] | null;
+  live: boolean;
+  forbidden: boolean;
+}> {
+  try {
+    const response = await fetch(
+      `/api/v1/facilities/${encodeURIComponent(facilityId)}/ledger?page=1&pageSize=10`,
+      { cache: "no-store" },
+    );
+    if (response.status === 403 || response.status === 401) {
+      return { entries: null, live: true, forbidden: true };
+    }
+    if (!response.ok) {
+      return { entries: null, live: false, forbidden: false };
+    }
+    const payload = (await response.json()) as { data?: LedgerEntryDTO[] };
+    return {
+      entries: Array.isArray(payload.data) ? payload.data : [],
+      live: true,
+      forbidden: false,
+    };
+  } catch {
+    return { entries: null, live: false, forbidden: false };
+  }
+}
+
+export async function fetchLiveFacilitiesDirectoryFromApi(): Promise<{
+  facilities: FacilityDTO[];
+  live: boolean;
+}> {
+  try {
+    const response = await fetch("/api/v1/facilities?page=1&pageSize=100", {
+      cache: "no-store",
+    });
+    if (!response.ok) {
+      return { facilities: [], live: false };
+    }
+    const payload = (await response.json()) as { data?: FacilityDTO[] };
+    if (Array.isArray(payload.data)) {
+      return { facilities: payload.data, live: true };
+    }
+    return { facilities: [], live: false };
+  } catch {
+    return { facilities: [], live: false };
+  }
+}
+
 export function applyLiveHealthToRecord(
   base: FacilityDirectoryRecord,
   liveRow: DashboardDatasetSnapshot["facilityHealth"][number] | undefined,
 ): FacilityDirectoryRecord {
+  if (!base.isInUserScope) {
+    return {
+      ...base,
+      metricsState: "restricted",
+      surplusMetricsAvailable: false,
+    };
+  }
   if (!liveRow) return base;
   return {
     ...base,
     healthStatus: liveRow.healthStatus,
     healthScore: liveRow.healthScore ?? -1,
     storageUtilizationPct:
-      liveRow.storageUtilizationPct ?? base.storageUtilizationPct,
+      liveRow.storageUtilizationPct ??
+      (base.metricsState ? -1 : base.storageUtilizationPct),
     stockedMedicineCount: liveRow.stockedMedicineCount,
     totalPhysicalUnits: liveRow.totalPhysicalUnits,
     totalUsableUnits: liveRow.totalUsableUnits,
@@ -80,6 +174,8 @@ export function applyLiveHealthToRecord(
     pendingIncomingCount: liveRow.pendingIncomingCount,
     pendingOutgoingCount: liveRow.pendingOutgoingCount,
     minDaysOfSupply: liveRow.minDaysOfSupply,
+    metricsState: "authoritative",
+    surplusMetricsAvailable: liveRow.surplusTotalUnits !== null,
   };
 }
 
@@ -199,7 +295,7 @@ function toExpiryAlert(
 export async function fetchLiveFacilityDetailPatch(params: {
   facilityId: string;
   facilityCode: string;
-  baseDetail: FacilityOperationalDetail;
+  baseSummary: FacilityDirectoryRecord;
   principalScope: PrincipalViewScope;
 }): Promise<Partial<
   Pick<
@@ -207,7 +303,7 @@ export async function fetchLiveFacilityDetailPatch(params: {
     "summary" | "stockSummary" | "activeShortages" | "expiryAlerts" | "transfers"
   >
 > | null> {
-  const { facilityId, facilityCode, baseDetail, principalScope } = params;
+  const { facilityId, facilityCode, baseSummary, principalScope } = params;
   const actorScope = {
     userId: "",
     roles: principalScope.roles,
@@ -252,7 +348,7 @@ export async function fetchLiveFacilityDetailPatch(params: {
   if (execRes.status === "fulfilled" && execRes.value) {
     const liveRow = execRes.value.byFacilityId[facilityId];
     if (liveRow) {
-      patch.summary = applyLiveHealthToRecord(baseDetail.summary, liveRow);
+      patch.summary = applyLiveHealthToRecord(baseSummary, liveRow);
     }
   }
 

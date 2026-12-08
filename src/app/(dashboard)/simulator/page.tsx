@@ -3,6 +3,7 @@ import { SimulatorClient } from "@/components/simulation/simulator-client";
 import { ApiFailure } from "@/server/api/errors";
 import { requirePrincipal } from "@/server/auth/session";
 import { getDb } from "@/server/db/client";
+import { canPersistSimulation } from "@/server/permissions/policy";
 
 export const dynamic = "force-dynamic";
 
@@ -13,6 +14,7 @@ export default async function SimulatorPage() {
   });
 
   const isAdmin = actor.roles.includes("PLATFORM_ADMIN");
+  const canRunSimulation = canPersistSimulation(actor.roles);
   const facilities = await getDb().facility.findMany({
     where: isAdmin
       ? { status: "ACTIVE" }
@@ -21,5 +23,11 @@ export default async function SimulatorPage() {
     orderBy: { code: "asc" },
   });
 
-  return <SimulatorClient facilities={facilities} isAdmin={isAdmin} />;
+  return (
+    <SimulatorClient
+      facilities={facilities}
+      isAdmin={isAdmin}
+      canRunSimulation={canRunSimulation}
+    />
+  );
 }

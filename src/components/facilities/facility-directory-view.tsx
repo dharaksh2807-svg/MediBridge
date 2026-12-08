@@ -38,14 +38,11 @@ import {
 import { FacilityNetworkPlot } from "./facility-network-plot";
 import {
   applyLiveHealthToRecord,
+  buildDirectoryRecordFromMetadata,
   fetchExecutiveDirectoryHealth,
+  fetchLiveFacilitiesDirectoryFromApi,
   type DirectoryLiveMetricsMap,
 } from "./live-hydration";
-import {
-  FALLBACK_FACILITIES,
-  fetchFacilitiesDirectoryFromApi,
-  mergeFacilitiesWithMetrics,
-} from "./mock-facilities-data";
 import { ShellSyncBridge, type ShellBridgeState } from "./shell-sync-bridge";
 import type {
   FacilityDirectoryRecord,
@@ -64,6 +61,7 @@ type IndicatorFilter =
 
 interface FacilityDirectoryViewProps {
   initialFacilities?: FacilityDTO[];
+  initialLiveHealthMap?: DirectoryLiveMetricsMap | null;
   principalScope: PrincipalViewScope;
   initialQuery?: string;
   initialType?: string;
@@ -99,6 +97,7 @@ function parseIndicatorFilter(raw?: string): IndicatorFilter {
 
 export function FacilityDirectoryView({
   initialFacilities,
+  initialLiveHealthMap = null,
   principalScope,
   initialQuery = "",
   initialType = "ALL",
@@ -107,15 +106,15 @@ export function FacilityDirectoryView({
   initialIndicator,
 }: FacilityDirectoryViewProps) {
   const [liveFacilities, setLiveFacilities] = React.useState<FacilityDTO[]>(
-    () =>
-      initialFacilities && initialFacilities.length > 0
-        ? initialFacilities
-        : FALLBACK_FACILITIES,
+    () => initialFacilities ?? [],
   );
   const [apiLive, setApiLive] = React.useState(Boolean(initialFacilities?.length));
   const [liveHealthMap, setLiveHealthMap] =
-    React.useState<DirectoryLiveMetricsMap | null>(null);
-  const [isLoading, setIsLoading] = React.useState(false);
+    React.useState<DirectoryLiveMetricsMap | null>(initialLiveHealthMap);
+  const [healthFetchState, setHealthFetchState] = React.useState<
+    "loading" | "loaded" | "error"
+  >(() => (initialLiveHealthMap ? "loaded" : "loading"));
+  const [isLoading, setIsLoading] = React.useState(!initialFacilities);
 
   const [searchQuery, setSearchQuery] = React.useState(initialQuery);
   const [typeFilter, setTypeFilter] = React.useState(initialType);
@@ -137,20 +136,37 @@ export function FacilityDirectoryView({
   }, []);
 
   React.useEffect(() => {
+    if (initialFacilities && initialFacilities.length > 0 && initialLiveHealthMap) {
+      return;
+    }
     let active = true;
     async function loadDirectory() {
       if (!initialFacilities || initialFacilities.length === 0) {
         setIsLoading(true);
       }
+      if (!initialLiveHealthMap) {
+        setHealthFetchState("loading");
+      }
       const [result, liveHealth] = await Promise.all([
-        fetchFacilitiesDirectoryFromApi(),
-        fetchExecutiveDirectoryHealth(),
+        initialFacilities && initialFacilities.length > 0
+          ? Promise.resolve({ facilities: initialFacilities, live: true })
+          : fetchLiveFacilitiesDirectoryFromApi(),
+        initialLiveHealthMap
+          ? Promise.resolve(initialLiveHealthMap)
+          : fetchExecutiveDirectoryHealth(),
       ]);
       if (!active) return;
-      setLiveFacilities(result.facilities);
-      setApiLive(result.live);
+      if (result.live) {
+        setLiveFacilities(result.facilities);
+        setApiLive(true);
+      } else if (!initialFacilities) {
+        setApiLive(false);
+      }
       if (liveHealth) {
         setLiveHealthMap(liveHealth);
+        setHealthFetchState("loaded");
+      } else if (!initialLiveHealthMap) {
+        setHealthFetchState("error");
       }
       setIsLoading(false);
     }
@@ -158,18 +174,26 @@ export function FacilityDirectoryView({
     return () => {
       active = false;
     };
-  }, [initialFacilities]);
+  }, [initialFacilities, initialLiveHealthMap]);
 
   const records = React.useMemo(() => {
-    const merged = mergeFacilitiesWithMetrics(liveFacilities, principalScope);
-    if (!liveHealthMap) return merged;
-    return merged.map((record) =>
-      applyLiveHealthToRecord(
-        record,
-        liveHealthMap.byFacilityId[record.facility.id],
-      ),
-    );
-  }, [liveFacilities, liveHealthMap, principalScope]);
+    const fallbackState =
+      healthFetchState === "error" ? "unavailable" : "loading";
+    return liveFacilities.map((facility) => {
+      const base = buildDirectoryRecordFromMetadata(
+        facility,
+        principalScope,
+        fallbackState,
+      );
+      if (!base.isInUserScope) return base;
+      if (!liveHealthMap) return base;
+      const liveRow = liveHealthMap.byFacilityId[facility.id];
+      if (!liveRow) {
+        return { ...base, metricsState: "unavailable" as const };
+      }
+      return applyLiveHealthToRecord(base, liveRow);
+    });
+  }, [liveFacilities, liveHealthMap, healthFetchState, principalScope]);
 
   const availableTypes = React.useMemo(
     () => Array.from(new Set(records.map((r) => r.facility.type))).sort(),
@@ -206,22 +230,37 @@ export function FacilityDirectoryView({
         return false;
       }
 
-      if (healthFilter !== "ALL" && record.healthStatus !== healthFilter) {
+      if (
+        healthFilter !== "ALL" &&
+        (!record.isInUserScope ||
+          record.metricsState !== "authoritative" ||
+          record.healthStatus !== healthFilter)
+      ) {
         return false;
       }
 
       if (
         indicatorFilter === "SHORTAGES" &&
-        record.criticalShortageCount + record.highShortageCount === 0
+        (!record.isInUserScope ||
+          record.metricsState !== "authoritative" ||
+          record.criticalShortageCount + record.highShortageCount === 0)
       ) {
         return false;
       }
-      if (indicatorFilter === "SURPLUS" && record.surplusTotalUnits <= 0) {
+      if (
+        indicatorFilter === "SURPLUS" &&
+        (!record.isInUserScope ||
+          record.metricsState !== "authoritative" ||
+          record.surplusMetricsAvailable === false ||
+          record.surplusTotalUnits <= 0)
+      ) {
         return false;
       }
       if (
         indicatorFilter === "EXPIRY_RISK" &&
-        record.expiringBatchCount + record.expiredBatchCount === 0
+        (!record.isInUserScope ||
+          record.metricsState !== "authoritative" ||
+          record.expiringBatchCount + record.expiredBatchCount === 0)
       ) {
         return false;
       }
@@ -285,10 +324,22 @@ export function FacilityDirectoryView({
         r.facility.type.includes("DEPOT"),
     ).length;
     const clinicsAndPhcs = records.length - hospitalsAndDepots;
-    const shortageSites = records.filter(
-      (r) => r.criticalShortageCount + r.highShortageCount > 0,
-    ).length;
-    const surplusSites = records.filter((r) => r.surplusTotalUnits > 0).length;
+    const inScopeAuthoritative = records.filter(
+      (r) => r.isInUserScope && r.metricsState === "authoritative",
+    );
+    const shortageSites =
+      liveHealthMap !== null
+        ? inScopeAuthoritative.filter(
+            (r) => r.criticalShortageCount + r.highShortageCount > 0,
+          ).length
+        : null;
+    const hasSurplusMetrics = inScopeAuthoritative.some(
+      (r) => r.surplusMetricsAvailable === true,
+    );
+    const surplusSites =
+      liveHealthMap !== null && hasSurplusMetrics
+        ? inScopeAuthoritative.filter((r) => r.surplusTotalUnits > 0).length
+        : null;
     const coldChainSites = records.filter((r) => r.hasColdChain).length;
     return {
       total: records.length,
@@ -298,7 +349,7 @@ export function FacilityDirectoryView({
       surplusSites,
       coldChainSites,
     };
-  }, [records]);
+  }, [records, liveHealthMap]);
 
   const columns: DataTableColumn<FacilityDirectoryRecord>[] = React.useMemo(
     () => [
@@ -372,10 +423,16 @@ export function FacilityDirectoryView({
         minWidthClass: "min-w-[165px]",
         sortValue: (row) => row.healthScore,
         renderCell: (row) => {
-          if (liveHealthMap !== null && !row.isInUserScope) {
+          if (!row.isInUserScope) {
             return (
               <StatusBadge tone="neutral" label="Scope Restricted" compact />
             );
+          }
+          if (row.metricsState === "loading") {
+            return <StatusBadge tone="neutral" label="Loading..." compact />;
+          }
+          if (row.metricsState === "unavailable") {
+            return <StatusBadge tone="neutral" label="Unavailable" compact />;
           }
           const scoreUnavailable = row.healthScore < 0;
           return (
@@ -421,8 +478,12 @@ export function FacilityDirectoryView({
         sortValue: (row) =>
           row.criticalShortageCount * 100 + row.highShortageCount,
         renderCell: (row) =>
-          liveHealthMap !== null && !row.isInUserScope ? (
+          !row.isInUserScope ? (
             <span className="text-xs text-[#64748B]">Restricted</span>
+          ) : row.metricsState === "loading" ? (
+            <span className="text-xs text-[#64748B]">Loading...</span>
+          ) : row.metricsState === "unavailable" ? (
+            <span className="text-xs text-[#64748B]">Unavailable</span>
           ) : (
             <div className="space-y-0.5">
               <ShortageIndicatorBadge
@@ -444,8 +505,13 @@ export function FacilityDirectoryView({
         sortable: true,
         sortValue: (row) => row.surplusTotalUnits,
         renderCell: (row) =>
-          liveHealthMap !== null && !row.isInUserScope ? (
+          !row.isInUserScope ? (
             <span className="text-xs text-[#64748B]">Restricted</span>
+          ) : row.metricsState === "loading" ? (
+            <span className="text-xs text-[#64748B]">Loading...</span>
+          ) : row.metricsState === "unavailable" ||
+            row.surplusMetricsAvailable === false ? (
+            <span className="text-xs text-[#64748B]">Unavailable</span>
           ) : (
             <SurplusIndicatorBadge
               surplusUnits={row.surplusTotalUnits}
@@ -464,7 +530,7 @@ export function FacilityDirectoryView({
         sortValue: (row) => row.stockedMedicineCount,
         renderCell: (row) => (
           <span className="font-semibold text-[#0F172A]">
-            {liveHealthMap !== null && !row.isInUserScope
+            {!row.isInUserScope || row.metricsState !== "authoritative"
               ? "—"
               : row.stockedMedicineCount}
           </span>
@@ -487,14 +553,14 @@ export function FacilityDirectoryView({
         ),
       },
     ],
-    [liveHealthMap],
+    [],
   );
 
   return (
     <PageContainer
       title="Facility Network Directory"
       description="Browse active hospitals, clinics, health centres, and regional depots with inventory health, shortage alerts, and eligible donor surplus indicators."
-      provenance={apiLive ? "VERIFIED" : "SIMULATED"}
+      provenance={apiLive ? "VERIFIED" : "ESTIMATED"}
       badge={
         <StatusBadge
           tone="neutral"
@@ -568,7 +634,7 @@ export function FacilityDirectoryView({
           value={summaryCounts.total}
           sublabel={`${summaryCounts.coldChainSites} cold-chain capable`}
           tone="neutral"
-          provenance={apiLive ? "VERIFIED" : "SIMULATED"}
+          provenance={apiLive ? "VERIFIED" : "ESTIMATED"}
           icon={Building2}
         />
         <KpiStatCard
@@ -587,21 +653,41 @@ export function FacilityDirectoryView({
         />
         <KpiStatCard
           label="Shortage Sites"
-          value={summaryCounts.shortageSites}
+          value={summaryCounts.shortageSites ?? "—"}
           statusLabel={
-            summaryCounts.shortageSites > 0
-              ? `${summaryCounts.shortageSites} Require Triage`
-              : "No Active Shortages"
+            summaryCounts.shortageSites === null
+              ? healthFetchState === "error"
+                ? "Metrics Unavailable"
+                : "Loading Metrics..."
+              : summaryCounts.shortageSites > 0
+                ? `${summaryCounts.shortageSites} Require Triage`
+                : "No Active Shortages"
           }
-          tone={summaryCounts.shortageSites > 0 ? "critical" : "healthy"}
+          tone={
+            summaryCounts.shortageSites !== null && summaryCounts.shortageSites > 0
+              ? "critical"
+              : summaryCounts.shortageSites === 0
+                ? "healthy"
+                : "neutral"
+          }
           provenance="ESTIMATED"
           icon={ShieldAlert}
         />
         <KpiStatCard
           label="Donor Surplus Sites"
-          value={summaryCounts.surplusSites}
-          statusLabel={`${summaryCounts.surplusSites} Eligible Donors`}
-          tone="surplus"
+          value={summaryCounts.surplusSites ?? "Unavailable"}
+          statusLabel={
+            summaryCounts.surplusSites === null
+              ? healthFetchState === "loading"
+                ? "Loading Metrics..."
+                : "Evaluated in Redistribution"
+              : `${summaryCounts.surplusSites} Eligible Donors`
+          }
+          tone={
+            summaryCounts.surplusSites !== null && summaryCounts.surplusSites > 0
+              ? "surplus"
+              : "neutral"
+          }
           provenance="ESTIMATED"
           icon={ArrowUpRight}
           className="col-span-2 sm:col-span-1"
@@ -910,35 +996,57 @@ function FacilityMobileCard({ row }: { row: FacilityDirectoryRecord }) {
           </p>
           <p className="text-xs text-[#64748B]">{row.region}</p>
         </div>
-        <FacilityHealthBadge status={row.healthStatus} compact />
+        {!row.isInUserScope ? (
+          <StatusBadge tone="neutral" label="Scope Restricted" compact />
+        ) : row.metricsState === "loading" ? (
+          <StatusBadge tone="neutral" label="Loading..." compact />
+        ) : row.metricsState === "unavailable" ? (
+          <StatusBadge tone="neutral" label="Unavailable" compact />
+        ) : (
+          <FacilityHealthBadge status={row.healthStatus} compact />
+        )}
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
-        {row.isInUserScope ? (
+        {!row.isInUserScope ? (
+          <StatusBadge tone="neutral" label="Scope Restricted" compact />
+        ) : row.metricsState === "authoritative" ? (
           <>
             <ShortageIndicatorBadge
               criticalCount={row.criticalShortageCount}
               highCount={row.highShortageCount}
               compact
             />
-            <SurplusIndicatorBadge
-              surplusUnits={row.surplusTotalUnits}
-              surplusSkuCount={row.surplusSkuCount}
-              compact
-            />
+            {row.surplusMetricsAvailable !== false ? (
+              <SurplusIndicatorBadge
+                surplusUnits={row.surplusTotalUnits}
+                surplusSkuCount={row.surplusSkuCount}
+                compact
+              />
+            ) : (
+              <StatusBadge tone="neutral" label="Surplus Unavailable" compact />
+            )}
           </>
         ) : (
-          <StatusBadge tone="neutral" label="Scope Restricted" compact />
+          <StatusBadge
+            tone="neutral"
+            label={row.metricsState === "loading" ? "Loading..." : "Unavailable"}
+            compact
+          />
         )}
       </div>
 
       <div className="flex items-center justify-between border-t border-[#F1F5F9] pt-2 text-xs">
         <span className="mb-tabular text-[#475569]">
-          {row.isInUserScope
-            ? row.healthScore < 0
-              ? `Health Unavailable · ${row.stockedMedicineCount} SKUs`
-              : `Health ${row.healthScore}% · ${row.stockedMedicineCount} SKUs`
-            : "Authorised scope required"}
+          {!row.isInUserScope
+            ? "Authorised scope required"
+            : row.metricsState === "loading"
+              ? "Loading operational metrics..."
+              : row.metricsState === "unavailable"
+                ? "Operational metrics unavailable"
+                : row.healthScore < 0
+                  ? `Health Unavailable · ${row.stockedMedicineCount} SKUs`
+                  : `Health ${row.healthScore}% · ${row.stockedMedicineCount} SKUs`}
         </span>
         <Link
           href={`/facilities/${row.facility.id}`}

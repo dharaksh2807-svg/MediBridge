@@ -1086,7 +1086,13 @@ export function RecommendationInspector({
           ) : null}
 
           {/* Post-Submission State */}
-          {record.operationsAvailable === false ? <p role="status" className="rounded-md bg-amber-50 p-3 text-sm text-amber-900">Transfer submission and persisted review actions are unavailable until Phase 4. Recommendations are advisory. {record.safety?.requiresHumanReview ? "Human review is required for missing safety evidence." : ""}</p> : null}
+          {record.operationsAvailable === false && hasActorScopeAuthority ? (
+            <p role="status" className="rounded-md bg-amber-50 p-3 text-sm text-amber-900">
+              {record.safety?.requiresHumanReview
+                ? "Human review is required for missing safety, shelf-life, or transport evidence before transfer submission. Recommendations remain advisory."
+                : "No eligible donor stock currently satisfies safety stock, shelf-life, and delivery feasibility constraints for transfer submission."}
+            </p>
+          ) : null}
           {record.status === "SUBMITTED_FOR_APPROVAL" && record.submittedTransfer ? (
             <div
               className="space-y-3 rounded-lg border border-[#BBF7D0] bg-[#F0FDF4] p-4 text-xs text-[#166534]"

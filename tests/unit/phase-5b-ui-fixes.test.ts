@@ -211,4 +211,18 @@ describe("Phase 5B UI bugfix regression tests", () => {
     expect(updated.criticalShortageCount).toBe(1);
     expect(updated.surplusTotalUnits).toBe(0);
   });
+
+  it("disables SimulatorClient controls and displays read-only banner when canRunSimulation is false", () => {
+    const readOnlyHtml = renderToStaticMarkup(
+      React.createElement(SimulatorClient, {
+        facilities: [{ id: "f1", code: "DEMO-A", name: "Central Hospital" }],
+        isAdmin: false,
+        canRunSimulation: false,
+      }),
+    );
+    expect(readOnlyHtml).toContain("Read-Only Access");
+    expect(readOnlyHtml).toContain("AUDITOR");
+    expect(readOnlyHtml).toContain('disabled=""');
+    expect(readOnlyHtml).not.toContain(">Run Simulation<");
+  });
 });

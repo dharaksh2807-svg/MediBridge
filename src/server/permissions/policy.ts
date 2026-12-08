@@ -23,6 +23,24 @@ export function requireAdmin(actor: Principal) {
 export function requireInventoryWrite(actor: Principal, facilityId: string) {
   roleAt(actor, ["INVENTORY_OFFICER"], facilityId);
 }
+const SIMULATION_WRITE_ROLES: readonly RoleCode[] = [
+  "PLATFORM_ADMIN",
+  "FACILITY_MANAGER",
+  "INVENTORY_OFFICER",
+  "LOGISTICS_COORDINATOR",
+  "PROCUREMENT_OFFICER",
+];
+export function canPersistSimulation(roles: readonly RoleCode[]): boolean {
+  return roles.some((r) => SIMULATION_WRITE_ROLES.includes(r));
+}
+export function requireSimulationWrite(actor: Principal) {
+  if (!canPersistSimulation(actor.roles))
+    throw new ApiFailure(
+      403,
+      "FORBIDDEN",
+      "Read-only AUDITOR role cannot create or persist simulation runs.",
+    );
+}
 export type TransferAuthority = {
   donorFacilityId: string;
   recipientFacilityId: string;
