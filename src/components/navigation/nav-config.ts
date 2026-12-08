@@ -20,7 +20,8 @@ import {
 } from "lucide-react";
 import type { CanonicalRoleCode } from "../shared/types";
 
-export type NavBadgeTone = "critical" | "warning" | "caution" | "surplus" | "neutral";
+export type NavBadgeTone =
+  "critical" | "warning" | "caution" | "surplus" | "neutral";
 
 export type NavBadgeKey =
   | "criticalEmergencies"
@@ -240,3 +241,15 @@ export const ROUTE_SEGMENT_LABELS: Record<string, string> = {
   analytics: "Analytics & Audit Logs",
   admin: "Admin & Settings",
 };
+
+/** Routes whose UI has not been mounted in the prototype. */
+export const UNAVAILABLE_NAV_PATHS = [
+  "/notifications",
+  "/logistics/transport",
+  "/assistant",
+  "/analytics",
+  "/admin",
+];
+export function isNavigationAvailable(href: string): boolean {
+  return !UNAVAILABLE_NAV_PATHS.includes(href.split("?")[0]);
+}

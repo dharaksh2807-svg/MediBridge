@@ -35,7 +35,7 @@ export function ProcurementDetailClient({
   id,
   actorScope,
   initialDetail,
-  allowPreviewFallback = true,
+  allowPreviewFallback = false,
 }: ProcurementDetailClientProps) {
   const [shellFacilityId, setShellFacilityId] = React.useState<string | null>(
     null,

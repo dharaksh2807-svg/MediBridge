@@ -1,6 +1,9 @@
 import { uuidSchema } from "@/contracts/common";
-import { transferReceiptSchema } from "@/contracts/inventory";
-import { transferStatusSchema } from "@/contracts/transfers";
+import {
+  transferExceptionSchema,
+  transferReceiptSchema,
+  transferStatusSchema,
+} from "@/contracts/transfers";
 import type {
   FacilityDTO,
   MedicineDTO,
@@ -411,15 +414,19 @@ export function normalizeTransferRecord(
 
   const rawLines = Array.isArray(root.lineBatches)
     ? root.lineBatches
-    : Array.isArray(root.batches)
-      ? root.batches
-      : Array.isArray(transferObj.lineBatches)
-        ? transferObj.lineBatches
-        : Array.isArray(transferObj.transferLineBatches)
-          ? transferObj.transferLineBatches
-          : Array.isArray(transferObj.transferLineBatch_transfer)
-            ? transferObj.transferLineBatch_transfer
-            : [];
+    : Array.isArray(root.lines)
+      ? root.lines
+      : Array.isArray(root.batches)
+        ? root.batches
+        : Array.isArray(transferObj.lineBatches)
+          ? transferObj.lineBatches
+          : Array.isArray(transferObj.lines)
+            ? transferObj.lines
+            : Array.isArray(transferObj.transferLineBatches)
+              ? transferObj.transferLineBatches
+              : Array.isArray(transferObj.transferLineBatch_transfer)
+                ? transferObj.transferLineBatch_transfer
+                : [];
 
   const lineBatches = rawLines.map((line) => normalizeLineBatch(line, id));
 
@@ -837,6 +844,7 @@ export async function dispatchTransfer(params: {
   dispatchedAt?: string;
   batchAllocations: Array<{ batchId: string; quantity: number }>;
   note?: string;
+  expectedVersion?: number;
   idempotencyKey: string;
   fetchImpl?: typeof fetch;
 }): Promise<TransferRecordView> {
@@ -848,13 +856,13 @@ export async function dispatchTransfer(params: {
     );
   }
   const trimmedNote = params.note?.trim();
-  const trimmedDispatchedAt = params.dispatchedAt?.trim();
   return postTransferAction({
     url: `/api/v1/transfers/${encodeURIComponent(params.id)}/dispatch`,
     body: {
-      ...(trimmedDispatchedAt ? { dispatchedAt: trimmedDispatchedAt } : {}),
-      batchAllocations: params.batchAllocations,
       ...(trimmedNote ? { note: trimmedNote } : {}),
+      ...(params.expectedVersion !== undefined
+        ? { expectedVersion: params.expectedVersion }
+        : {}),
       idempotencyKey: params.idempotencyKey,
     },
     idempotencyKey: params.idempotencyKey,
@@ -864,18 +872,29 @@ export async function dispatchTransfer(params: {
 
 export async function receiveTransfer(params: {
   id: string;
+  receiptReference?: string;
+  verified?: true;
   batchReceipts: Array<{
     transferLineBatchId: string;
     goodQuantity: number;
     damagedQuantity: number;
   }>;
   reason: string;
+  expectedVersion?: number;
   idempotencyKey: string;
   fetchImpl?: typeof fetch;
 }): Promise<TransferRecordView> {
+  const receiptReference =
+    params.receiptReference?.trim() ||
+    `RCPT-${params.idempotencyKey.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 32)}`;
   const validated = transferReceiptSchema.parse({
+    receiptReference,
+    verified: params.verified ?? true,
     batchReceipts: params.batchReceipts,
     reason: params.reason,
+    ...(params.expectedVersion !== undefined
+      ? { expectedVersion: params.expectedVersion }
+      : {}),
     idempotencyKey: params.idempotencyKey,
   });
   return postTransferAction({
@@ -914,6 +933,8 @@ export async function cancelTransfer(params: {
 export async function closeTransferException(params: {
   id: string;
   reason: string;
+  discrepancies?: Array<{ transferLineBatchId: string; quantity: number }>;
+  expectedVersion?: number;
   idempotencyKey: string;
   fetchImpl?: typeof fetch;
 }): Promise<TransferRecordView> {
@@ -925,12 +946,26 @@ export async function closeTransferException(params: {
       "A mandatory discrepancy reason is required to close an exception.",
     );
   }
+  const body =
+    params.discrepancies && params.discrepancies.length > 0
+      ? transferExceptionSchema.parse({
+          reason: trimmedReason,
+          discrepancies: params.discrepancies,
+          ...(params.expectedVersion !== undefined
+            ? { expectedVersion: params.expectedVersion }
+            : {}),
+          idempotencyKey: params.idempotencyKey,
+        })
+      : {
+          reason: trimmedReason,
+          ...(params.expectedVersion !== undefined
+            ? { expectedVersion: params.expectedVersion }
+            : {}),
+          idempotencyKey: params.idempotencyKey,
+        };
   return postTransferAction({
     url: `/api/v1/transfers/${encodeURIComponent(params.id)}/close-exception`,
-    body: {
-      reason: trimmedReason,
-      idempotencyKey: params.idempotencyKey,
-    },
+    body,
     idempotencyKey: params.idempotencyKey,
     fetchImpl: params.fetchImpl,
   });

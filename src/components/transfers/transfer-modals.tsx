@@ -818,6 +818,8 @@ export function ReceiveTransferModal({
     try {
       const updated = await receiveTransfer({
         id: record.transfer.id,
+        receiptReference: `DEL-${record.transfer.code}-${idempotencyKey.slice(-8)}`,
+        verified: true,
         batchReceipts,
         reason: reason.trim(),
         idempotencyKey,
@@ -1106,6 +1108,18 @@ export function CancelOrExceptionModal({
         : await closeTransferException({
             id: record.transfer.id,
             reason: reason.trim(),
+            discrepancies: record.lineBatches
+              .map((line) => ({
+                transferLineBatchId: line.id,
+                quantity: Math.max(
+                  0,
+                  line.dispatchedQuantity -
+                    line.receivedGoodQuantity -
+                    line.receivedDamagedQuantity -
+                    line.discrepancyQuantity,
+                ),
+              }))
+              .filter((d) => d.quantity > 0),
             idempotencyKey,
             fetchImpl,
           });

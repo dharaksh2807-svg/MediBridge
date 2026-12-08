@@ -49,7 +49,7 @@ describe.skipIf(!baseUrl)("production Auth.js HTTP regression", () => {
     const dashboard = await request("/dashboard");
     expect(dashboard.status).toBe(307);
     expect(dashboard.headers.get("location")).toContain("/login");
-    expect((await request("/api/v1/facilities")).status).toBe(401);
+    expect((await request("/api/v1/facilities?q=DEMO-&pageSize=25")).status).toBe(401);
   });
   for (const role of roleSchema.options) {
     it(`${role} authenticates, displays scope, enforces RBAC and signs out`, async () => {
@@ -84,7 +84,7 @@ describe.skipIf(!baseUrl)("production Auth.js HTTP regression", () => {
       const html = await dashboard.text();
       expect(html).toContain(role);
       expect(html).toContain("Authorised facility scope");
-      const directory = await request("/api/v1/facilities");
+      const directory = await request("/api/v1/facilities?q=DEMO-&pageSize=25");
       expect(directory.status).toBe(200);
       const { data: facilities } = await directory.json();
       expect(facilities.length).toBeGreaterThanOrEqual(3);

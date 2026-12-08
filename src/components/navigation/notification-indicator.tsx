@@ -209,11 +209,11 @@ export function NotificationIndicator({ className }: { className?: string }) {
           {/* Popover Footer */}
           <div className="border-t border-[#E2E8F0] bg-[#F8FAFC] px-4 py-2.5 text-center">
             <Link
-              href={withShellParams("/notifications")}
+              href={withShellParams("/intelligence/emergency")}
               onClick={() => setOpen(false)}
               className="text-xs font-semibold text-[#1E40AF] hover:underline focus-visible:rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]"
             >
-              Open Notifications &amp; Alerts Center
+              Open Emergency Intelligence
             </Link>
           </div>
         </div>

@@ -61,6 +61,7 @@ export interface ProcurementAlertItem {
   medicineName: string;
   criticality: MedicineCriticality;
   triggerReason:
+    | "REPLENISHMENT_NEEDED"
     | "UNCOVERED_SURGE_GAP"
     | "DRAFT_PO_EXCLUDED"
     | "SUBMITTED_PO_PENDING"
@@ -71,10 +72,7 @@ export interface ProcurementAlertItem {
 }
 
 export type ActivityCategory =
-  | "INVENTORY"
-  | "TRANSFER"
-  | "PROCUREMENT"
-  | "ALERT";
+  "INVENTORY" | "TRANSFER" | "PROCUREMENT" | "ALERT";
 
 export interface DashboardActivityItem {
   id: string;
@@ -92,8 +90,23 @@ export interface DashboardActivityItem {
 }
 
 export interface DashboardDatasetSnapshot {
+  unavailableCalculationCount?: number;
   kpis: DashboardKpiSummary;
-  facilityHealth: FacilityDirectoryRecord[];
+  facilityHealth: Array<
+    Omit<
+      FacilityDirectoryRecord,
+      | "healthScore"
+      | "storageUtilizationPct"
+      | "surplusSkuCount"
+      | "surplusTotalUnits"
+    > & {
+      healthScore: number | null;
+      storageUtilizationPct: number | null;
+      surplusSkuCount: number | null;
+      surplusTotalUnits: number | null;
+      hasSufficientDemandData?: boolean;
+    }
+  >;
   stockoutTrend: StockoutTrendPoint[];
   expiryDistribution: ExpiryDistributionBucket[];
   procurementAlerts: ProcurementAlertItem[];

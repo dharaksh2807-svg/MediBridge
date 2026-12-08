@@ -1,4 +1,5 @@
 "use client";
+import { isNavigationAvailable } from "./nav-config";
 
 import * as React from "react";
 import Link from "next/link";
@@ -13,7 +14,11 @@ import {
 } from "lucide-react";
 import { cn } from "@/components/shared/utils";
 import { ROLE_DISPLAY_LABELS } from "@/components/shared/status-badge";
-import { NAV_GROUPS, type NavBadgeTone, type NavItemConfig } from "./nav-config";
+import {
+  NAV_GROUPS,
+  type NavBadgeTone,
+  type NavItemConfig,
+} from "./nav-config";
 import { useShell } from "./shell-context";
 
 const BADGE_TONE_CLASSES: Record<NavBadgeTone, string> = {
@@ -42,12 +47,7 @@ function SidebarNavContent({
 }) {
   const pathname = usePathname();
   const searchParams = useSearchParams();
-  const {
-    user,
-    navBadges,
-    routingHealth,
-    toggleSidebarCollapsed,
-  } = useShell();
+  const { user, navBadges, routingHealth, toggleSidebarCollapsed } = useShell();
 
   const preservedQuery = React.useMemo(() => {
     const next = new URLSearchParams();
@@ -101,8 +101,9 @@ function SidebarNavContent({
         {NAV_GROUPS.map((group) => {
           const visibleItems = group.items.filter(
             (item) =>
-              !item.requiredRoles ||
-              item.requiredRoles.some((role) => user.roles.includes(role)),
+              isNavigationAvailable(item.href) &&
+              (!item.requiredRoles ||
+                item.requiredRoles.some((role) => user.roles.includes(role))),
           );
           if (visibleItems.length === 0) return null;
 
@@ -113,7 +114,10 @@ function SidebarNavContent({
                   {group.label}
                 </p>
               ) : (
-                <div className="mx-2 my-1 border-t border-[#1E293B]" aria-hidden="true" />
+                <div
+                  className="mx-2 my-1 border-t border-[#1E293B]"
+                  aria-hidden="true"
+                />
               )}
 
               <ul className="space-y-0.5">
@@ -123,7 +127,8 @@ function SidebarNavContent({
                   const badgeCount = item.badgeKey
                     ? navBadges[item.badgeKey]
                     : undefined;
-                  const showBadge = typeof badgeCount === "number" && badgeCount > 0;
+                  const showBadge =
+                    typeof badgeCount === "number" && badgeCount > 0;
                   const badgeTone = item.badgeTone ?? "neutral";
                   const targetHref = `${item.href}${preservedQuery}`;
 
@@ -175,7 +180,9 @@ function SidebarNavContent({
                                 )}
                               >
                                 {badgeCount}
-                                {item.badgeSuffix ? ` · ${item.badgeSuffix}` : ""}
+                                {item.badgeSuffix
+                                  ? ` · ${item.badgeSuffix}`
+                                  : ""}
                               </span>
                             ) : null}
                           </>
@@ -215,7 +222,10 @@ function SidebarNavContent({
                   : "Simulated Routing"}
               </span>
             </div>
-            <Activity className="size-3.5 shrink-0 text-slate-400" aria-hidden="true" />
+            <Activity
+              className="size-3.5 shrink-0 text-slate-400"
+              aria-hidden="true"
+            />
           </div>
         ) : (
           <div

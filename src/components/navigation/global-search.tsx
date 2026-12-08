@@ -1,4 +1,5 @@
 "use client";
+import { isNavigationAvailable } from "./nav-config";
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
@@ -50,7 +51,10 @@ export function GlobalSearchTrigger({ className }: { className?: string }) {
       )}
     >
       <span className="flex min-w-0 items-center gap-2">
-        <Search className="size-3.5 shrink-0 text-[#64748B]" aria-hidden="true" />
+        <Search
+          className="size-3.5 shrink-0 text-[#64748B]"
+          aria-hidden="true"
+        />
         <span className="hidden truncate md:inline">
           Search facilities, medicines, batches, transfers...
         </span>
@@ -78,13 +82,15 @@ function GlobalSearchDialogContent() {
 
   const filteredItems = React.useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return searchItems;
+    if (!q)
+      return searchItems.filter((item) => isNavigationAvailable(item.href));
     return searchItems.filter(
       (item) =>
-        item.title.toLowerCase().includes(q) ||
-        item.subtitle.toLowerCase().includes(q) ||
-        (item.code ?? "").toLowerCase().includes(q) ||
-        item.group.toLowerCase().includes(q),
+        isNavigationAvailable(item.href) &&
+        (item.title.toLowerCase().includes(q) ||
+          item.subtitle.toLowerCase().includes(q) ||
+          (item.code ?? "").toLowerCase().includes(q) ||
+          item.group.toLowerCase().includes(q)),
     );
   }, [query, searchItems]);
 
@@ -126,7 +132,8 @@ function GlobalSearchDialogContent() {
     } else if (event.key === "ArrowUp") {
       event.preventDefault();
       setActiveIndex(
-        (prev) => (prev - 1 + flatOrderedItems.length) % flatOrderedItems.length,
+        (prev) =>
+          (prev - 1 + flatOrderedItems.length) % flatOrderedItems.length,
       );
     } else if (event.key === "Enter") {
       event.preventDefault();
@@ -154,7 +161,10 @@ function GlobalSearchDialogContent() {
       >
         {/* Search Input Header */}
         <div className="flex items-center gap-2 border-b border-[#E2E8F0] px-4 py-3">
-          <Search className="size-4 shrink-0 text-[#64748B]" aria-hidden="true" />
+          <Search
+            className="size-4 shrink-0 text-[#64748B]"
+            aria-hidden="true"
+          />
           <input
             ref={inputRef}
             type="search"
@@ -197,7 +207,8 @@ function GlobalSearchDialogContent() {
                 No matching records or screens
               </p>
               <p className="mt-1 text-xs text-[#64748B]">
-                Try searching for facility codes like DEMO-A, Medicine X, or a screen name.
+                Try searching for facility codes like DEMO-A, Medicine X, or a
+                screen name.
               </p>
             </div>
           ) : (
@@ -259,7 +270,9 @@ function GlobalSearchDialogContent() {
                               <ArrowRight
                                 className={cn(
                                   "size-3.5",
-                                  isActive ? "text-[#2563EB]" : "text-[#94A3B8]",
+                                  isActive
+                                    ? "text-[#2563EB]"
+                                    : "text-[#94A3B8]",
                                 )}
                                 aria-hidden="true"
                               />

@@ -122,7 +122,7 @@ export function StockoutTrendChart({
                   <th className="px-3 py-2">Horizon Day</th>
                   <th className="px-3 py-2 text-right">Critical Shortages</th>
                   <th className="px-3 py-2 text-right">Safety Breaches</th>
-                  <th className="px-3 py-2 text-right">Inbound Covered</th>
+                  <th className="px-3 py-2 text-right">Confirmed Arrivals</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#E2E8F0]">
@@ -227,7 +227,7 @@ export function StockoutTrendChart({
                     onFocus={() => setHoveredIdx(idx)}
                     tabIndex={0}
                     role="button"
-                    aria-label={`${pt.date}: ${pt.criticalShortages} critical shortages, ${pt.safetyBreaches} safety breaches, ${pt.coveredByInbound} inbound covered`}
+                    aria-label={`${pt.date}: ${pt.criticalShortages} critical shortages, ${pt.safetyBreaches} safety breaches, ${pt.coveredByInbound} with confirmed arrivals`}
                     className="cursor-pointer outline-none"
                   >
                     <rect
@@ -313,7 +313,7 @@ export function StockoutTrendChart({
                 </span>
                 <span className="inline-flex items-center gap-1.5">
                   <span className="size-2.5 rounded-full bg-[#0D9488]" aria-hidden="true" />
-                  Inbound Covered
+                  Confirmed Arrivals
                 </span>
               </div>
 
@@ -331,7 +331,7 @@ export function StockoutTrendChart({
                   </strong>{" "}
                   ·{" "}
                   <strong className="text-[#0F766E]">
-                    {activePoint.coveredByInbound} covered
+                    {activePoint.coveredByInbound} with arrivals
                   </strong>
                 </div>
               ) : null}

@@ -3,6 +3,8 @@ import { ExecutiveDashboard } from "@/components/dashboard";
 import type { ForecastHorizonDays } from "@/components/shared/types";
 import { ApiFailure } from "@/server/api/errors";
 import { requirePrincipal } from "@/server/auth/session";
+import { executiveDashboard } from "@/server/services/executive-dashboard";
+import { getClock } from "@/server/clock";
 import { getDb } from "@/server/db/client";
 
 export const dynamic = "force-dynamic";
@@ -43,6 +45,14 @@ export default async function Dashboard(props?: {
 
   return (
     <ExecutiveDashboard
+      initialSnapshot={await executiveDashboard(
+        { actor, db: getDb(), clock: getClock(), requestId: "dashboard-ssr" },
+        {
+          facilityId: initialFacilityId ?? undefined,
+          horizonDays: parseInitialHorizon(resolvedSearchParams?.horizon),
+          criticality: "ALL",
+        },
+      )}
       roles={actor.roles}
       globalScope={globalScope}
       assignedFacilities={facilities}

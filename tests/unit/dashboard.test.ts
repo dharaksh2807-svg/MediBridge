@@ -12,6 +12,24 @@ vi.mock("@/server/db/client", () => ({
 }));
 vi.mock("@/components/sign-out-button", () => ({ SignOutButton: () => null }));
 vi.mock("next/navigation", () => ({ redirect: mocks.redirect }));
+vi.mock("@/server/services/executive-dashboard", async () => {
+  const { buildDashboardSnapshot } =
+    await import("@/components/dashboard/mock-dashboard-data");
+  const { FALLBACK_FACILITIES } =
+    await import("@/components/facilities/mock-facilities-data");
+  return {
+    executiveDashboard: vi.fn(async (ctx, query) =>
+      buildDashboardSnapshot(FALLBACK_FACILITIES, {
+        globalScope: ctx.actor.roles.includes("PLATFORM_ADMIN"),
+        assignedFacilityIds: ctx.actor.facilityIds,
+        selectedFacilityId: query.facilityId ?? null,
+        horizonDays: query.horizonDays,
+        criticality: "ALL",
+        roles: ctx.actor.roles,
+      }),
+    ),
+  };
+});
 import Dashboard from "@/app/(dashboard)/dashboard/page";
 beforeEach(() => vi.resetAllMocks());
 describe("dashboard authorised scope", () => {

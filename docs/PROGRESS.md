@@ -1,8 +1,8 @@
 # MediBridge — Project Progress
 
-**Current phase:** Phase 2A — backend core verified on `codex/backend`
-**Status:** Phase 2A implementation and verification complete. Resumed full PostgreSQL/Auth.js run passed 103/103 tests with zero skips. Based on accepted Phase 1 `168fc80`. Feature branch handoff is ready. See section 10 and `PHASE_2A_BACKEND.md`.
-**Last updated:** 2026-12-07
+**Current phase** Phase 5A — local acceptance complete on `codex/phase-5a-integration`.
+**Status** Delivered integration reviewed and applied. Final local verification passed 555/555 tests across 47 files with zero skips, production build, typecheck, lint and database validation. Ready for Phase 5B–5D. See section 11.
+**Last updated** December 8, 2026
 
 ## 1. Status summary
 
@@ -231,3 +231,93 @@ Supplier/dashboard additions, exact payloads, role matrix, response types, retry
 - `vitest.config.ts`
 
 Intentionally untouched: UI components/pages, `src/domain/**`, seed/fixture generators, Prisma model source and foundation migration, Auth.js configuration and permission policy. Generated client/build files and local secrets remain ignored.
+
+
+## 11. Phase 5A — local acceptance and final integration
+
+**Task ID** PHASE-5A-LOCAL-ACCEPTANCE.
+
+**Checkout** `/Users/dharaksh/Projects/MediBridge`, branch `codex/phase-5a-integration`. Starting HEAD was exactly `a777d5adff8637b4d715a0a04999400281bb94f8`, with a clean working tree. All six Phase 4 ancestors were verified with `git merge-base --is-ancestor` — 4A `77ab259`, 4B `f9eb48e`, 4C `8c666d7`, 4D `3d87000`, 4E `1247ca3`, 4F `a376128`. Phase 3H `a5c43d6` was also verified. Remote branch initially matched the expected starting HEAD.
+
+### Delivered changes and local review
+
+Compared the 19 downloaded files under `~/Downloads/medibridge-phase-5a-changes` with this checkout before applying them. Applied the 18 source/test files after review. Kept the existing progress history and wrote this local report separately from the downloaded cloud report. Gemini Neon Extra's 555-test cloud result is prior evidence. The results below were executed locally.
+
+- Transfer clients now consume backend `lines`, dispatch reserved allocations using the strict action payload, supply receipt reference/verification, and calculate explicit exception discrepancies. Canonical states, transactional services, idempotency and server permissions remain the operational authority. Removed the delivered unused in-transit/reservation-extension client helpers.
+- Procurement recommendation routes use the Phase 4D deterministic engine and PostgreSQL snapshots. Mounted UI defaults disable preview fallback. Existing PO services govern mutations.
+- Explanation requests accept entity IDs only. Recipient inventory, inbound and forecast facts are server-derived, recipient-local dates are used, batch identity and usable stock are read from actual authorized batches, and unsupported transfer donor-safety claims are omitted. A transfer deadline is never substituted for a predicted stockout. Cache identity includes current redacted facts, model and facility visibility scope. Authentication and scope checks precede cache access.
+- Simulation uses authorized read snapshots and the canonical inbound-remaining helper, preserving supplier/donor identifiers for scenario filters. Persisted writes are limited to SimulationRun. Saved results require creator/admin access and current snapshot facility scope. Missing ETA is excluded from simulated arrivals. Mixed local scenario dates are rejected explicitly.
+- Added `/api/v1/dashboard/executive` as a presentation binding over existing authoritative services. The existing executive layout now receives scoped operational totals, deterministic shortage/expiry projections, procurement guidance and actual transfers. SSR uses the same binding. Client responses are keyed to current facility/horizon/criticality filters. Existing SSR tests use explicit isolated fixtures through a mocked service. The delivered HTTP test now checks dashboard reconciliation and scope.
+- Unsupported dashboard health percentages and donor surplus are null and labelled unavailable. The surplus tab is disabled. Recent activity is explicitly unavailable. The chart identifies confirmed arrivals instead of claiming inbound coverage. No UI redesign was performed.
+- Mounted the stockouts alias and simulator route. Unmounted notifications, transport-comparison, assistant, analytics and admin paths are filtered out of navigation/search. The notification popover links to mounted Emergency Intelligence.
+- Documented the Codex-lead-approved presentation binding and adapter assumptions in API_CONTRACTS.md and DECISIONS.md. No schema or migration source changes were required.
+
+### Actual local verification
+
+Environment used Node `v22.23.2` and Homebrew PostgreSQL `16.16`. PostgreSQL was installed because no local server binary or running Docker engine was available. A separate temporary cluster under `/tmp/medibridge-pg.*` listened only on `127.0.0.1`, port `55487`. Acceptance used the dedicated `medibridge_acceptance` database. The installed Homebrew formula also initialized its standard default cluster, which was not started. Existing project dependencies were reused.
+
+| Exact command | Actual local result |
+|---|---|
+| `npm run db:validate` | PASS, exit 0. Prisma schema valid. |
+| `npm run typecheck` | PASS, exit 0. Prisma generate, Next route generation and TypeScript passed. |
+| `npm run lint` | PASS, exit 0. Zero errors or warnings. |
+| `npm test -- --exclude 'tests/integration/**'` | PASS, exit 0. 482/482 tests across 38 files. Final run 1.38 seconds. |
+| `npm run build` | PASS, exit 0. Production Next.js build compiled and generated routes. |
+| `TEST_DATABASE_URL='postgresql://dharaksh@127.0.0.1:55487/medibridge_acceptance' DIRECT_URL='postgresql://dharaksh@127.0.0.1:55487/medibridge_acceptance' GEMINI_API_KEY='' npm run test:integration` | PASS, exit 0. Final run 555/555 tests across 47 files, zero failed/skipped, 15.53 seconds. All migrations and synthetic fixtures applied to a random disposable schema. Production HTTP/Auth.js, transfers, procurement, explanations, simulation and dashboard assertions passed. Schema removed. |
+| `git diff --check` | PASS. |
+
+An earlier full local run also passed 555/555 in 17.56 seconds. Final changes to batch facts, unavailable summary metrics and saved simulation scope were followed by the full final typecheck/lint/unit/build/integration chain above. Intermediate typechecks caught view-model field mismatches and nullable fields, which were corrected before the final run. An initial formatting command referenced nav-config.tsx by mistake, then the correct nav-config.ts was formatted. No assertions or errors were suppressed.
+
+The build warns about an unrelated parent-directory `package-lock.json` outside this Git repository. It completed successfully. No dependencies or Next.js configuration were changed to silence that warning.
+
+### Assumptions, limitations and handoff
+
+- Dashboard sections use independently scoped service snapshots. Individual operational transactions remain atomic. The executive summary does not guarantee one cross-module database snapshot under concurrent changes.
+- Historical activity, donor surplus and composite health percentages are unavailable in the executive summary. Missing/insufficient calculation coverage is disclosed. Core operational and intelligence pages remain the detailed views.
+- Transfer explanations with recipient stock require recipient membership. The current simulation adapter requires a common facility-local scenario date. Inbound without ETA is excluded from simulated arrivals.
+- Live external Gemini/OSRM behavior was not acceptance-tested. Deterministic fallback paths were tested. Provider configuration and independent security/regression work remain for the later phases.
+- All database writes during acceptance stayed in the disposable local schemas. Shared databases received no migration or seed. No deployment or main merge occurred.
+- No worktree creation, branch merges, exhaustive independent security audit or broad regression expansion was performed. No known local acceptance blocker remains.
+
+**Commit record** This report is part of `feat(integration): complete Phase 5A local acceptance`. Resolve the immutable final SHA from that commit or `git rev-parse HEAD`. The final user handoff records the exact SHA and remote confirmation.
+
+**Next recommended task** Phase 5B user-facing acceptance and demo rehearsal. Phase 5C independent security review and Phase 5D regression verification remain separate follow-up work.
+
+### Files modified
+
+- `docs/API_CONTRACTS.md`
+- `docs/DECISIONS.md`
+- `docs/PROGRESS.md`
+- `src/app/(dashboard)/dashboard/page.tsx`
+- `src/app/api/v1/explanations/route.ts`
+- `src/components/dashboard/executive-dashboard.tsx`
+- `src/components/dashboard/stockout-trend-chart.tsx`
+- `src/components/dashboard/types.ts`
+- `src/components/navigation/app-sidebar.tsx`
+- `src/components/navigation/global-search.tsx`
+- `src/components/navigation/nav-config.ts`
+- `src/components/navigation/notification-indicator.tsx`
+- `src/components/procurement/procurement-centre-client.tsx`
+- `src/components/procurement/procurement-detail-client.tsx`
+- `src/components/transfers/api-client.ts`
+- `src/components/transfers/transfer-modals.tsx`
+- `src/server/services/explanations.ts`
+- `tests/integration/auth-http.test.ts`
+- `tests/unit/dashboard-features.test.ts`
+- `tests/unit/dashboard.test.ts`
+
+### Files created
+
+- `src/app/(dashboard)/intelligence/stockouts/page.tsx`
+- `src/app/(dashboard)/simulator/page.tsx`
+- `src/app/api/v1/dashboard/executive/route.ts`
+- `src/app/api/v1/procurement/recommendations/[id]/route.ts`
+- `src/app/api/v1/procurement/recommendations/generate/route.ts`
+- `src/app/api/v1/procurement/recommendations/route.ts`
+- `src/app/api/v1/simulations/[id]/route.ts`
+- `src/app/api/v1/simulations/route.ts`
+- `src/components/simulation/simulator-client.tsx`
+- `src/server/services/executive-dashboard.ts`
+- `src/server/services/procurement.ts`
+- `src/server/services/simulations.ts`
+- `tests/integration/phase-5a-integration.test.ts`

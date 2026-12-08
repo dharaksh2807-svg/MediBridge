@@ -51,24 +51,19 @@ import {
   ShortageIndicatorBadge,
   SurplusIndicatorBadge,
 } from "@/components/facilities/facility-badges";
-import {
-  FALLBACK_FACILITIES,
-  fetchFacilitiesDirectoryFromApi,
-} from "@/components/facilities/mock-facilities-data";
+import { fetchFacilitiesDirectoryFromApi } from "@/components/facilities/mock-facilities-data";
 import {
   ShellSyncBridge,
   type ShellBridgeState,
 } from "@/components/facilities/shell-sync-bridge";
 import type { FacilityDTO } from "@/components/facilities/types";
 import { ExpiryDistributionChart } from "./expiry-distribution-chart";
-import { buildDashboardSnapshot } from "./mock-dashboard-data";
+import type { DashboardDatasetSnapshot } from "./types";
 import { StockoutTrendChart } from "./stockout-trend-chart";
-import type {
-  ActivityCategory,
-  DashboardAssignedFacility,
-} from "./types";
+import type { ActivityCategory, DashboardAssignedFacility } from "./types";
 
 export interface ExecutiveDashboardProps {
+  initialSnapshot?: DashboardDatasetSnapshot;
   roles: CanonicalRoleCode[];
   globalScope: boolean;
   assignedFacilities: DashboardAssignedFacility[];
@@ -80,6 +75,7 @@ export interface ExecutiveDashboardProps {
 type HealthTabFilter = "ALL" | "AT_RISK" | "SURPLUS" | "HEALTHY";
 
 export function ExecutiveDashboard({
+  initialSnapshot,
   roles,
   globalScope,
   assignedFacilities,
@@ -89,18 +85,7 @@ export function ExecutiveDashboard({
 }: ExecutiveDashboardProps) {
   const [directoryFacilities, setDirectoryFacilities] = React.useState<
     FacilityDTO[]
-  >(() => {
-    if (!globalScope && assignedFacilities.length > 0) {
-      // Map server-verified facility IDs onto matching fallback specs by code
-      return FALLBACK_FACILITIES.map((fallback) => {
-        const match = assignedFacilities.find((a) => a.code === fallback.code);
-        return match
-          ? { ...fallback, id: match.id, name: match.name }
-          : fallback;
-      });
-    }
-    return FALLBACK_FACILITIES;
-  });
+  >([]);
 
   const [selectedFacilityId, setSelectedFacilityId] = React.useState<
     string | null
@@ -130,9 +115,7 @@ export function ExecutiveDashboard({
     if (state.allFacilities.length > 0) {
       setDirectoryFacilities((prev) =>
         state.allFacilities.map((shellFac) => {
-          const fallback =
-            prev.find((p) => p.code === shellFac.code) ??
-            FALLBACK_FACILITIES.find((f) => f.code === shellFac.code);
+          const fallback = prev.find((p) => p.id === shellFac.id);
           return {
             id: shellFac.id,
             code: shellFac.code,
@@ -175,26 +158,42 @@ export function ExecutiveDashboard({
     return assignedFacilityIds;
   }, [globalScope, assignedFacilities, assignedFacilityIds]);
 
-  const snapshot = React.useMemo(
-    () =>
-      buildDashboardSnapshot(directoryFacilities, {
-        globalScope,
-        assignedFacilityIds: effectiveAssignedIds,
-        selectedFacilityId,
-        horizonDays,
-        criticality,
-        roles,
-      }),
-    [
-      directoryFacilities,
-      globalScope,
-      effectiveAssignedIds,
-      selectedFacilityId,
-      horizonDays,
+  const selectionKey = `${selectedFacilityId ?? "ALL"}:${horizonDays}:${criticality}`;
+  const [loadedSnapshot, setLoadedSnapshot] = React.useState({
+    key: selectionKey,
+    data: initialSnapshot ?? null,
+  });
+  const snapshot =
+    loadedSnapshot.key === selectionKey ? loadedSnapshot.data : null;
+  const [loadError, setLoadError] = React.useState<string | null>(null);
+  React.useEffect(() => {
+    const controller = new AbortController();
+    const query = new URLSearchParams({
+      horizonDays: String(horizonDays),
       criticality,
-      roles,
-    ],
-  );
+    });
+    if (selectedFacilityId) query.set("facilityId", selectedFacilityId);
+    fetch(`/api/v1/dashboard/executive?${query}`, {
+      cache: "no-store",
+      signal: controller.signal,
+    })
+      .then(async (response) => {
+        if (!response.ok)
+          throw new Error("Unable to load authoritative dashboard data.");
+        return response.json() as Promise<{ data: DashboardDatasetSnapshot }>;
+      })
+      .then(({ data }) => {
+        setLoadedSnapshot({ key: selectionKey, data });
+        setLoadError(null);
+      })
+      .catch((error: unknown) => {
+        if (!controller.signal.aborted)
+          setLoadError(
+            error instanceof Error ? error.message : "Dashboard unavailable.",
+          );
+      });
+    return () => controller.abort();
+  }, [selectedFacilityId, horizonDays, criticality, selectionKey]);
 
   const accessibleSelectOptions = React.useMemo(() => {
     if (globalScope) return directoryFacilities;
@@ -204,26 +203,35 @@ export function ExecutiveDashboard({
   }, [directoryFacilities, globalScope, effectiveAssignedIds]);
 
   const filteredHealthRows = React.useMemo(() => {
-    return snapshot.facilityHealth.filter((row) => {
-      if (healthTab === "AT_RISK") {
-        return row.healthStatus === "CRITICAL" || row.healthStatus === "AT_RISK";
-      }
-      if (healthTab === "SURPLUS") {
-        return row.surplusTotalUnits > 0;
-      }
-      if (healthTab === "HEALTHY") {
-        return row.healthStatus === "HEALTHY";
-      }
-      return true;
-    });
-  }, [snapshot.facilityHealth, healthTab]);
+    return (
+      snapshot?.facilityHealth.filter((row) => {
+        if (healthTab === "AT_RISK") {
+          return (
+            row.healthStatus === "CRITICAL" || row.healthStatus === "AT_RISK"
+          );
+        }
+        if (healthTab === "SURPLUS") {
+          return row.surplusTotalUnits !== null && row.surplusTotalUnits > 0;
+        }
+        if (healthTab === "HEALTHY") {
+          return (
+            row.hasSufficientDemandData !== false &&
+            row.healthStatus === "HEALTHY"
+          );
+        }
+        return true;
+      }) ?? []
+    );
+  }, [snapshot?.facilityHealth, healthTab]);
 
   const filteredActivity = React.useMemo(() => {
-    if (activityFilter === "ALL") return snapshot.recentActivity;
-    return snapshot.recentActivity.filter(
-      (item) => item.category === activityFilter,
+    if (activityFilter === "ALL") return snapshot?.recentActivity ?? [];
+    return (
+      snapshot?.recentActivity.filter(
+        (item) => item.category === activityFilter,
+      ) ?? []
     );
-  }, [snapshot.recentActivity, activityFilter]);
+  }, [snapshot?.recentActivity, activityFilter]);
 
   const handleFacilityChange = (nextId: string | null) => {
     setSelectedFacilityId(nextId);
@@ -251,6 +259,19 @@ export function ExecutiveDashboard({
     healthTab !== "ALL" ||
     activityFilter !== "ALL";
 
+  if (!snapshot || loadError)
+    return (
+      <PageContainer title="Executive Supply Command">
+        <ShellSyncBridge onSync={handleShellSync} />
+        <ErrorBanner
+          title={loadError ? "Dashboard unavailable" : "Loading dashboard"}
+          message={
+            loadError ??
+            "Loading authorized database records and deterministic projections."
+          }
+        />
+      </PageContainer>
+    );
   const { kpis } = snapshot;
 
   return (
@@ -273,8 +294,8 @@ export function ExecutiveDashboard({
         <div className="space-y-2.5">
           <ErrorBanner
             tone="caution"
-            title="Executive dashboard fixture preview"
-            message="These executive summaries use isolated preview fixtures. Database-backed calculations are available in Stockout, Expiry and Emergency Intelligence."
+            title="Authoritative synthetic-data dashboard"
+            message={`Summaries use authorized database records and deterministic intelligence. Donor surplus, historical activity and health percentages are unavailable in this summary. ${snapshot.unavailableCalculationCount ?? 0} facility-medicine calculations unavailable.`}
           />
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#BAE6FD] bg-[#F0F9FF] px-4 py-2 text-xs text-[#075985]">
             <p className="font-semibold">
@@ -513,8 +534,8 @@ export function ExecutiveDashboard({
             <div>
               <CardTitle>Facility Inventory Health</CardTitle>
               <CardDescription>
-                Live stock health, shortage watch, and eligible donor surplus across{" "}
-                {snapshot.facilityHealth.length} scoped facilit
+                Live stock health, shortage watch, and eligible donor surplus
+                across {snapshot.facilityHealth.length} scoped facilit
                 {snapshot.facilityHealth.length === 1 ? "y" : "ies"}
               </CardDescription>
             </div>
@@ -535,6 +556,12 @@ export function ExecutiveDashboard({
                   <button
                     key={tab.id}
                     type="button"
+                    disabled={tab.id === "SURPLUS"}
+                    title={
+                      tab.id === "SURPLUS"
+                        ? "Donor surplus unavailable in this summary"
+                        : undefined
+                    }
                     aria-pressed={healthTab === tab.id}
                     onClick={() => setHealthTab(tab.id)}
                     className={cn(
@@ -582,7 +609,16 @@ export function ExecutiveDashboard({
                           {row.facility.code}
                         </span>
                         <FacilityTypeBadge type={row.facility.type} compact />
-                        <FacilityHealthBadge status={row.healthStatus} compact />
+                        {row.hasSufficientDemandData === false ? (
+                          <span className="text-xs text-[#64748B]">
+                            Demand data limited
+                          </span>
+                        ) : (
+                          <FacilityHealthBadge
+                            status={row.healthStatus}
+                            compact
+                          />
+                        )}
                         {row.hasColdChain ? (
                           <span className="inline-flex items-center gap-0.5 text-[11px] font-medium text-[#075985]">
                             <Snowflake className="size-3" aria-hidden="true" />
@@ -606,7 +642,8 @@ export function ExecutiveDashboard({
                           highCount={row.highShortageCount}
                           compact
                         />
-                        {row.surplusTotalUnits > 0 ? (
+                        {row.surplusTotalUnits !== null &&
+                        row.surplusTotalUnits > 0 && row.surplusSkuCount !== null ? (
                           <SurplusIndicatorBadge
                             surplusUnits={row.surplusTotalUnits}
                             surplusSkuCount={row.surplusSkuCount}
@@ -628,11 +665,11 @@ export function ExecutiveDashboard({
                                     ? "bg-[#0284C7]"
                                     : "bg-[#16A34A]",
                             )}
-                            style={{ width: `${row.healthScore}%` }}
+                            style={{ width: `$Unavailable` }}
                           />
                         </div>
                         <span className="mb-tabular font-semibold text-[#0F172A]">
-                          {row.healthScore}%
+                          Unavailable
                         </span>
                         <ArrowUpRight
                           className="size-3.5 text-[#64748B] group-hover:text-[#1E40AF]"
@@ -654,7 +691,10 @@ export function ExecutiveDashboard({
             <CardHeader>
               <div>
                 <CardTitle className="flex items-center gap-2">
-                  <ShoppingCart className="size-4 text-[#D97706]" aria-hidden="true" />
+                  <ShoppingCart
+                    className="size-4 text-[#D97706]"
+                    aria-hidden="true"
+                  />
                   <span>Procurement Alerts</span>
                 </CardTitle>
                 <CardDescription>
@@ -690,7 +730,8 @@ export function ExecutiveDashboard({
                         />
                       </div>
                       <span className="mb-tabular text-xs font-bold text-[#0F172A]">
-                        Suggest: {alert.recommendation.suggestedOrderQuantity} units
+                        Suggest: {alert.recommendation.suggestedOrderQuantity}{" "}
+                        units
                       </span>
                     </div>
                     <p className="text-xs font-semibold text-[#0F172A]">
@@ -724,7 +765,10 @@ export function ExecutiveDashboard({
             <CardHeader>
               <div>
                 <CardTitle className="flex items-center gap-2">
-                  <ClipboardCheck className="size-4 text-[#1E40AF]" aria-hidden="true" />
+                  <ClipboardCheck
+                    className="size-4 text-[#1E40AF]"
+                    aria-hidden="true"
+                  />
                   <span>Pending & Active Transfers</span>
                 </CardTitle>
                 <CardDescription>
@@ -789,7 +833,9 @@ export function ExecutiveDashboard({
                         {row.unitOfMeasure.toLowerCase()}
                       </p>
                       <p className="text-[11px] text-[#64748B]">
-                        {row.roadDistanceKm ? `${row.roadDistanceKm} km` : "Route"}
+                        {row.roadDistanceKm
+                          ? `${row.roadDistanceKm} km`
+                          : "Route"}
                       </p>
                     </div>
                   </div>
@@ -816,11 +862,15 @@ export function ExecutiveDashboard({
           <CardHeader className="flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div>
               <CardTitle className="flex items-center gap-2">
-                <Activity className="size-4 text-[#1E40AF]" aria-hidden="true" />
+                <Activity
+                  className="size-4 text-[#1E40AF]"
+                  aria-hidden="true"
+                />
                 <span>Recent Operational Activity</span>
               </CardTitle>
               <CardDescription>
-                Scoped ledger events, forecast alerts, transfer transitions, and procurement milestones
+                Scoped ledger events, forecast alerts, transfer transitions, and
+                procurement milestones
               </CardDescription>
             </div>
             <div
@@ -858,13 +908,17 @@ export function ExecutiveDashboard({
           <CardContent>
             {filteredActivity.length === 0 ? (
               <EmptyState
-                variant={snapshot.facilityHealth.length === 0 ? "default" : "filtered"}
+                variant={
+                  snapshot.facilityHealth.length === 0 ? "default" : "filtered"
+                }
                 title={
                   snapshot.facilityHealth.length === 0
-                    ? "No operational activity in assigned scope"
-                    : "No activity events match this category"
+                    ? "Operational activity unavailable in this summary"
+                    : "Operational activity unavailable in this summary"
                 }
-                actionLabel={activityFilter !== "ALL" ? "Show All Activity" : undefined}
+                actionLabel={
+                  activityFilter !== "ALL" ? "Show All Activity" : undefined
+                }
                 onAction={
                   activityFilter !== "ALL"
                     ? () => setActivityFilter("ALL")

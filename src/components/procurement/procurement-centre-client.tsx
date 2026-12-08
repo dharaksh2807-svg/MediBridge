@@ -95,7 +95,7 @@ export function ProcurementCentreClient({
   initialRecommendationsPayload,
   initialPurchaseOrders,
   initialFilters,
-  allowPreviewFallback = true,
+  allowPreviewFallback = false,
 }: ProcurementCentreClientProps) {
   const [shellFacilityId, setShellFacilityId] = React.useState<string | null>(
     initialFilters?.facilityId ?? null,
