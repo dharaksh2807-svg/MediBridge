@@ -6,8 +6,9 @@
 - Branch `codex/phase-6a-release` in `/Users/dharaksh/Projects/MediBridge`.
 - Canonical deployment [MediBridge](https://medibridge-theta-eight.vercel.app).
 - Vercel project `medibridge` in `dharaksh2807-svgs-projects`.
-- Deployment `dpl_58TLYtSenWxUXVjmhrK4ptKPGKJk`, built using authenticated `vercel deploy --prod --yes`.
+- Initial deployment `dpl_58TLYtSenWxUXVjmhrK4ptKPGKJk`, built using authenticated `vercel deploy --prod --yes`.
 - Release date December 8, 2026 in Asia/Kolkata.
+- Acceptance closure verified December 9, 2026, starting from commit `b98ce0c`.
 
 ## Files created or modified
 
@@ -134,7 +135,47 @@ All requested deployed smoke checks passed. The temporary HTTP smoke runner read
 
 The retained smoke transfer is `c3310ccb-7ced-4d00-9dba-fc3ef5cf58af`. It moved two synthetic units from DEMO-B to DEMO-A and remains in the operational audit history. A local HTTP connection timed out after dispatch. The same persisted transfer was resumed to completion using IPv4-first DNS ordering. The smoke checks did not reset the dataset.
 
-The isolated command `NODE_OPTIONS=--dns-result-order=ipv4first npm run test:integration -- tests/integration/phase-5-bugfixes.test.ts -t 'Defect 4:'` exited 1 with one failed and seven skipped. It logged `ECONNRESET` and the selected test reached its 120-second timeout. This remains an unresolved verification blocker. The release changes received an independent read-only review with no findings.
+The initial isolated command `NODE_OPTIONS=--dns-result-order=ipv4first npm run test:integration -- tests/integration/phase-5-bugfixes.test.ts -t 'Defect 4:'` exited 1 with one failed and seven skipped. It logged `ECONNRESET` and the selected test reached its 120-second timeout. This was the initial verification blocker. The release changes received an independent read-only review with no findings.
+
+## December 9 acceptance closure
+
+### Cold-chain diagnosis and verification
+
+The original regression combines six scenarios in one test. It covers a complete COLD_CHAIN transfer, a complete AMBIENT transfer, rejection of an AMBIENT batch for a cold-chain medicine, and rejection of AMBIENT, EXCURSION and NON_COMPLIANT storage states introduced after reservation.
+
+An isolated PostgreSQL 16.16 cluster was initialized in a private temporary directory using SCRAM authentication and a generated private credential. It listened only on loopback port 55467. The existing integration runner applied all three migrations and seeded a fresh disposable schema. Its selected tests and assertions were executed directly from the release checkout. The temporary cluster was stopped after local verification.
+
+| Verification | Exact invocation with private connection supplied through the environment | Actual result |
+| --- | --- | --- |
+| Original cold-chain case on local PostgreSQL | `TEST_DATABASE_URL=<isolated-loopback-url> npm run test:integration -- tests/integration/phase-5-bugfixes.test.ts -t 'Defect 4:'` | Exit 0, one passed and seven deselected, 559 ms |
+| Targeted local regressions | `TEST_DATABASE_URL=<isolated-loopback-url> npm run test:integration -- tests/integration/phase-5-bugfixes.test.ts tests/integration/transfers.test.ts tests/integration/transfers-http.test.ts tests/unit/health.test.ts` | Exit 0, four files and 39 tests passed, 4.63 seconds |
+| Original 120-second hosted case | `NODE_OPTIONS=--dns-result-order=ipv4first npm run test:integration -- tests/integration/phase-5-bugfixes.test.ts -t 'Defect 4:'` | Exit 1, one timed out and seven deselected, 121.15 seconds including cleanup |
+| Hosted timing diagnostic | `NODE_OPTIONS=--dns-result-order=ipv4first TEST_DATABASE_URL=<owned-Neon-disposable-schema-url> APP_ENV=demo node node_modules/vitest/vitest.mjs run tests/integration/phase-5-bugfixes.test.ts -t 'Defect 4:' --no-file-parallelism --testTimeout=300000 --hookTimeout=60000` | Exit 0, one passed and seven deselected, 119.26 seconds |
+| `npm run lint` | Existing repository command | Exit 0 |
+| `npm run typecheck` | Existing repository command | Exit 0 |
+
+The first attempt to supply the 300-second diagnostic budget through `test:integration` was rejected because that runner already supplies `--testTimeout=120000`. Its disposable schema was removed. The successful diagnostic used direct Vitest invocation with a single timeout option. Its bootstrap applied the same migrations and seed to a newly created Neon schema, recorded a unique ownership comment, closed the migration connection before testing, and opened a fresh connection for verified cleanup afterward.
+
+All original business assertions and the application's 30-second transaction and 10-second acquisition limits were exercised. The measured hosted runtime consumes almost the entire default 120-second test budget. Combined with the recorded EHOSTUNREACH, ECONNRESET and transaction-acquisition failures, the comparison attributes the acceptance failure to database/network timing and connectivity. The complete lifecycle and unsafe-storage safeguards passed on both PostgreSQL targets.
+
+This acceptance commit changes release documentation only. The earlier full hosted run remains recorded as 617 passed and one failed. The fresh 39-test local regression run and the hosted cold-chain timing diagnostic supply the additional acceptance evidence.
+
+### Residual schema ownership and cleanup
+
+Both residual schemas were inspected before deletion.
+
+| Schema | Ownership evidence |
+| --- | --- |
+| `medibridge_test_e319013d7db92d94` | Current database role owned OID 122880. The engine-v1 synthetic seed marker matched the fixed scenario clock. All 32 added users had test.invalid emails. Fixture creation spanned December 8, 13:45:01–13:46:51 UTC, matching the first failed integration run. Added facility names matched core and HTTP test fixtures in the repository. |
+| `medibridge_test_0fb33af3e1c7c316` | Current database role owned OID 132695. The same seed marker was present. All 15 added users had test.invalid emails. Ten added facilities used the Phase 5 donor/recipient prefixes. Fixture creation spanned December 8, 18:09:04–18:10:53 UTC, matching the isolated run beginning at 23:39 Asia/Kolkata. |
+
+Each schema contained exactly the 25 Prisma model tables. Dependency inspection found only internally owned PostgreSQL TOAST tables outside the schema. Owner/OID identities and active usage were checked again inside the cleanup transaction. Both explicitly named schemas were then dropped in that transaction.
+
+Row counts and sorted-content fingerprints across all 26 public tables were compared before cleanup, inside the transaction afterward, and again after commit. They matched exactly. The aggregate SHA-256 fingerprint was `8dce6b533a79e59a2040b1f49b25746cff946a568a224256d538fbd334355d37` before and after cleanup. Both original residual schema names were absent afterward. The hosted acceptance runs also verified removal of their newly created disposable schemas.
+
+### Final release provenance and deployment procedure
+
+The acceptance report is committed on `codex/phase-6a-release` and pushed to the same GitHub branch. The final production deployment is created from that clean checkout using `vercel deploy --prod --yes --meta releaseCommit=<HEAD> --meta githubCommitSha=<HEAD>`. Acceptance requires the remote branch SHA, local HEAD and both deployment metadata values to match, followed by fresh health, credentials callback, protected-route, session-cookie, dashboard and sign-out checks on the canonical URL. The final completion report records the resulting immutable commit SHA and deployment identity.
 
 ## Limitations and next task
 
@@ -142,8 +183,8 @@ This deployment is a synthetic-data demonstration with a frozen scenario clock. 
 
 The existing local synthetic database is shared with the hosted demo. Preview environments require separate provisioning. The public login uses the prototype's credentials flow. Operational authentication hardening and environment isolation require a subsequent release task.
 
-The full local integration suite has one unresolved cold-chain transaction-acquisition failure. A focused rerun encountered a database connection reset and timed out. Earlier failed runs did not all finish disposable-schema cleanup. Two residual disposable test schemas were counted and require ownership reconciliation. The completed deployed smoke transfer is retained in append-only operational history.
+The default 120-second hosted regression deadline has limited headroom for the combined cold-chain case. The acceptance diagnostic used a disclosed 300-second outer test budget and passed in 119.26 seconds. Local connection instability may still affect hosted test runs. The completed deployed smoke transfer is retained in append-only operational history.
 
 The local build reports an ignored parent-directory lockfile. The database driver warns about future TLS-mode semantics. Vercel installation reports an unsupported ESLint release and package install-script notices, while its dependency audit reports zero vulnerabilities. These warnings remain visible in verification output.
 
-Next recommended task is verification hardening. Resolve the cold-chain integration connection/acquisition timeouts and reconcile residual test schemas, then proceed with Phase 6B demo acceptance and environment isolation.
+Next recommended task is Phase 6B demo acceptance and environment isolation. A dedicated preview database and a network-aware hosted test profile would separate remote transport timing from fast local functional regression checks.
