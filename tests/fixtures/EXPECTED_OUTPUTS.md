@@ -34,23 +34,25 @@
   - Safety stock (`10`) breach: `2026-12-09T00:00:00.000Z`
   - Projected stockout: `2026-12-10T00:00:00.000Z`
   - Delivery deadline (`60 min` buffer): `2026-12-09T23:00:00.000Z`
-  - Recipient need (`7d * 5 + 10 - 20`): `25` units
+  - Recipient target (`7d × 5 + 10`): `45` units. Current-time deficit is `25`. Runtime need at arrival is `26` after flooring projected remaining stock to `19` units (binding contract §6).
   - Urgency tier: `HIGH`
 - **Donor Candidate 1 (`DEMO-B` — Synthetic North District Hospital) — Rank #1:**
   - Batches: `DEMO-1-0` (`40` usable, `2026-12-16`), `DEMO-1-1` (`60` physical, `20` quarantined, `40` usable, `2027-06-04`)
   - Total usable: `80`; `ADU = 1.0`; `safetyStock = 30`; 7-day buffer = `7`
   - Donor surplus: `43` units
-  - `feasible: true`, `transferableQuantity: 25`, FEFO allocation: `DEMO-1-0` (`25` units, `10` days shelf life at arrival)
-  - Straight-line: `3.213 km`; Simulated road: `4.5 km`; ETA: `74 min` (`2026-12-06T01:14:00.000Z`); Margin: `+5626 min` (`ON_TIME`)
-  - Simulated cost (`INR`): `28100` paise (₹281.00), `1124` paise/unit (₹11.24/unit)
+  - `feasible: true`, `transferableQuantity: 26`, FEFO allocation: `DEMO-1-0` (`26` units, `11` inclusive usable calendar days at arrival)
+  - Straight-line: `3.213 km`; Simulated road: `4.5 km`; ETA: `84 min` (`2026-12-06T01:24:00.000Z`); Margin: `+5616 min` (`ON_TIME`)
+  - Simulated cost (`INR`): `28100` paise (₹281.00), `1081` paise/unit (₹10.81/unit)
 - **Donor Candidate 2 (`DEMO-C` — Synthetic East Care Centre) — Rank #2:**
   - Total usable: `45`; `ADU = 1.0`; `safetyStock = 25`; 7-day buffer = `7`
   - Donor surplus: `13` units
   - `feasible: true`, `transferableQuantity: 13`, FEFO allocation: `DEMO-2-0` (`13` units)
-  - Straight-line: `3.976 km`; Simulated road: `5.6 km`; ETA: `78 min` (`2026-12-06T01:18:00.000Z`); Margin: `+5622 min` (`ON_TIME`)
+  - Straight-line: `3.976 km`; Simulated road: `5.6 km`; ETA: `88 min` (`2026-12-06T01:28:00.000Z`); Margin: `+5612 min` (`ON_TIME`)
   - Simulated cost (`INR`): `30080` paise (₹300.80), `2314` paise/unit (₹23.14/unit)
 
 ---
+
+The flagship above is reconciled to the production service on December 9, 2026. B ETA is `30 + 20 + 14 + 20 = 84` minutes and C ETA is `30 + 20 + 18 + 20 = 88`. B cost per unit is `round(28100 / 26) = 1081` paise. Historical seed recommendation snapshots and the fixture-only scenario verifier retain their original illustrative handling inputs. They are tested as fixtures, while current operational recommendations are calculated by the runtime service. Other historical tables below remain fixture expectations.
 
 ## 3. Six Reproducible Scenarios — Expected Outputs
 

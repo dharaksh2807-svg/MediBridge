@@ -1,8 +1,8 @@
 # MediBridge — Project Progress
 
-**Current phase** Phase 5A — local acceptance complete on `codex/phase-5a-integration`.
-**Status** Delivered integration reviewed and applied. Final local verification passed 555/555 tests across 47 files with zero skips, production build, typecheck, lint and database validation. Ready for Phase 5B–5D. See section 11.
-**Last updated** December 8, 2026
+**Current phase** Final hackathon optimization on `codex/final-optimization`.
+**Status** Phase 6A and 6C are complete. Phase 6B is absorbed into final acceptance. The targeted optimization passed all 634 tests with zero skips against isolated local PostgreSQL. See [current verification evidence](FINAL_OPTIMIZATION.md). Earlier phase records below are historical.
+**Last updated** December 9, 2026
 
 ## 1. Status summary
 

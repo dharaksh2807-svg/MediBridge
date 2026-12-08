@@ -416,35 +416,7 @@ export function EmergencyWorkspace({
               {row.urgencyScore.toFixed(2)}
             </span>
           </div>
-          {/* Actual contributing factors inline summary */}
-          <div className="flex flex-wrap gap-1">
-            {row.scoreFactors.map((factor) => (
-              <span
-                key={factor.key}
-                title={`${factor.label}: ${factor.rawValueDisplay} (weight ${(factor.weight * 100).toFixed(0)}% × norm ${factor.normalizedValue.toFixed(2)} = +${factor.weightedContribution.toFixed(3)})`}
-                className={cn(
-                  "mb-tabular inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px]",
-                  factor.dataStatus === "MISSING" ||
-                    factor.dataStatus === "SIMULATED_FALLBACK"
-                    ? "border-dashed border-[#93C5FD] bg-[#EFF6FF] text-[#1E40AF]"
-                    : "border-[#E2E8F0] bg-white text-[#475569]",
-                )}
-              >
-                <span className="font-medium">
-                  {factor.key === "stockoutUrgency"
-                    ? "ETA"
-                    : factor.key === "medicineCriticality"
-                      ? "Crit"
-                      : factor.key === "demandSurge"
-                        ? "Surge"
-                        : "Risk"}
-                </span>
-                <span className="font-semibold text-[#0F172A]">
-                  +{factor.weightedContribution.toFixed(2)}
-                </span>
-              </span>
-            ))}
-          </div>
+          <p className="text-[11px] text-[#475569]">Score breakdown in triage details</p>
         </div>
       ),
     },
@@ -788,7 +760,7 @@ export function EmergencyWorkspace({
                 onChange={(e) =>
                   setActiveFacilityId(e.target.value ? e.target.value : null)
                 }
-                className="h-9 rounded-md border border-[#CBD5E1] bg-white px-2.5 text-xs text-[#0F172A] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]"
+                className="h-9 min-w-0 max-w-full rounded-md border border-[#CBD5E1] bg-white px-2.5 text-xs text-[#0F172A] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]"
               >
                 {actorScope.isAdmin || facilities.length > 1 ? (
                   <option value="">All Accessible Facilities</option>
@@ -809,7 +781,7 @@ export function EmergencyWorkspace({
                 onChange={(e) =>
                   setFeasibilityFilter(e.target.value as DeadlineFeasibilityFilter)
                 }
-                className="h-9 rounded-md border border-[#CBD5E1] bg-white px-2.5 text-xs text-[#0F172A] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]"
+                className="h-9 min-w-0 max-w-full rounded-md border border-[#CBD5E1] bg-white px-2.5 text-xs text-[#0F172A] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]"
               >
                 <option value="ALL">All Deadline States</option>
                 <option value="ON_TIME">Feasible Donor Meets Deadline</option>
@@ -917,8 +889,8 @@ export function EmergencyWorkspace({
           description="Your account currently has no active facility scope assigned. Contact an administrator to review FacilityMembership access."
         />
       ) : isLoading ? (
-        <div className="grid gap-5 lg:grid-cols-12">
-          <div className="lg:col-span-7">
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+          <div className="min-w-0 lg:col-span-7">
             <TableSkeleton rows={5} columns={5} />
           </div>
           <div className="lg:col-span-5">
@@ -958,11 +930,13 @@ export function EmergencyWorkspace({
           }
         />
       ) : (
-        <div className="grid gap-5 lg:grid-cols-12">
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
           {/* Left 7-col Deterministic Emergency Queue */}
-          <div className="lg:col-span-7">
+          <div className="min-w-0 lg:col-span-7">
             <DataTable
               data={filteredAlerts}
+              clientPagination
+              defaultPageSize={10}
               columns={columns}
               getRowId={(row) => row.id}
               caption="Priority-ranked emergency shortage queue ordered by urgency tier then weighted score"
@@ -990,16 +964,7 @@ export function EmergencyWorkspace({
                     <CriticalityBadge criticality={row.medicineCriticality} compact />
                   </div>
 
-                  <div className="flex flex-wrap gap-1">
-                    {row.scoreFactors.map((f) => (
-                      <span
-                        key={f.key}
-                        className="mb-tabular rounded border border-[#E2E8F0] bg-[#F8FAFC] px-1.5 py-0.5 text-[10px]"
-                      >
-                        {f.label}: +{f.weightedContribution.toFixed(2)}
-                      </span>
-                    ))}
-                  </div>
+
 
                   <div className="flex items-center justify-between text-xs">
                     <span className="font-semibold text-[#991B1B]">
@@ -1020,7 +985,7 @@ export function EmergencyWorkspace({
           {selectedAlert ? (
             <aside
               aria-label="Selected emergency triage inspector"
-              className="space-y-4 lg:col-span-5"
+              className="min-w-0 space-y-4 lg:col-span-5"
             >
               <Card className="border-t-2 border-t-[#DC2626]">
                 <CardHeader>
@@ -1200,6 +1165,7 @@ export function EmergencyWorkspace({
                         {selectedAlert.uncertaintyFlags.map((flag) => (
                           <StatusBadge
                             key={flag}
+                            className="max-w-full [&>span]:whitespace-normal [&>span]:break-all"
                             tone="caution"
                             label={flag}
                             icon={AlertTriangle}
@@ -1396,7 +1362,7 @@ export function EmergencyWorkspace({
                   <span>
                     As of: <span className="mb-mono">{payload?.asOf ?? actorScope.scenarioAsOf}</span>
                   </span>
-                  <span className="mb-mono">
+                  <span className="mb-mono min-w-0 break-all">
                     {selectedAlert.reasonCodes.slice(0, 2).join(" · ")}
                   </span>
                 </CardFooter>

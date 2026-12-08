@@ -412,8 +412,8 @@ export function SimulatorClient({
       ) : null}
 
       <div className="grid gap-6 lg:grid-cols-2">
-        <Card>
-          <CardHeader>
+        <Card className="min-w-0">
+          <CardHeader className="flex-col">
             <CardTitle className="flex items-center gap-2 text-base whitespace-normal">
               <FlaskConical className="size-4 shrink-0 text-blue-700" aria-hidden="true" />
               <span>Configure What-If Scenario</span>
@@ -438,7 +438,7 @@ export function SimulatorClient({
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   disabled={!canRunSimulation || submitting}
-                  className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm disabled:bg-slate-100 disabled:text-slate-500"
+                  className="min-w-0 max-w-full w-full rounded-md border border-slate-300 px-3 py-2 text-sm disabled:bg-slate-100 disabled:text-slate-600"
                   required
                 />
               </div>
@@ -456,7 +456,7 @@ export function SimulatorClient({
                   value={facilityId}
                   onChange={(e) => setFacilityId(e.target.value)}
                   disabled={!canRunSimulation || submitting}
-                  className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm disabled:bg-slate-100 disabled:text-slate-500"
+                  className="min-w-0 max-w-full w-full rounded-md border border-slate-300 px-3 py-2 text-sm disabled:bg-slate-100 disabled:text-slate-600"
                 >
                   <option value="">All Authorized Facilities</option>
                   {facilities.map((f) => (
@@ -487,7 +487,7 @@ export function SimulatorClient({
                     )
                   }
                   disabled={!canRunSimulation || submitting}
-                  className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm disabled:bg-slate-100 disabled:text-slate-500"
+                  className="min-w-0 max-w-full w-full rounded-md border border-slate-300 px-3 py-2 text-sm disabled:bg-slate-100 disabled:text-slate-600"
                 >
                   <option value="DEMAND_INCREASE">Demand Increase (Surge)</option>
                   <option value="EMERGENCY_CONSUMPTION_INCREASE">
@@ -517,7 +517,7 @@ export function SimulatorClient({
                     value={delayDays}
                     onChange={(e) => setDelayDays(e.target.value)}
                     disabled={!canRunSimulation || submitting}
-                    className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm disabled:bg-slate-100 disabled:text-slate-500"
+                    className="min-w-0 max-w-full w-full rounded-md border border-slate-300 px-3 py-2 text-sm disabled:bg-slate-100 disabled:text-slate-600"
                     required
                   />
                 </div>
@@ -539,7 +539,7 @@ export function SimulatorClient({
                     value={multiplier}
                     onChange={(e) => setMultiplier(e.target.value)}
                     disabled={!canRunSimulation || submitting}
-                    className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm disabled:bg-slate-100 disabled:text-slate-500"
+                    className="min-w-0 max-w-full w-full rounded-md border border-slate-300 px-3 py-2 text-sm disabled:bg-slate-100 disabled:text-slate-600"
                     required
                   />
                 </div>
@@ -557,8 +557,8 @@ export function SimulatorClient({
           </CardContent>
         </Card>
 
-        <Card>
-          <CardHeader>
+        <Card className="min-w-0">
+          <CardHeader className="flex-col">
             <CardTitle className="text-base">Persisted Simulation Runs</CardTitle>
             <CardDescription>
               Click any run to inspect its isolated before-vs-after impact snapshot.
@@ -566,9 +566,9 @@ export function SimulatorClient({
           </CardHeader>
           <CardContent className="space-y-4">
             {loading ? (
-              <p className="text-sm text-slate-500">Loading simulation runs...</p>
+              <p className="text-sm text-slate-600">Loading simulation runs...</p>
             ) : runs.length === 0 ? (
-              <p className="text-sm text-slate-500">
+              <p className="text-sm text-slate-600">
                 No simulation runs recorded yet. Configure and run a scenario to inspect hypothetical impact.
               </p>
             ) : (
@@ -589,7 +589,7 @@ export function SimulatorClient({
                       >
                         <div className="min-w-0">
                           <p className="truncate font-medium">{run.name}</p>
-                          <p className="mt-0.5 text-[11px] text-slate-500">
+                          <p className="mt-0.5 text-[11px] text-slate-600">
                             {run.scenarioType ??
                               run.metadata?.scenarioTypes?.join(", ") ??
                               "SCENARIO"}
@@ -601,7 +601,7 @@ export function SimulatorClient({
                             label={isSelected ? "Inspecting" : "View"}
                             compact
                           />
-                          <span className="text-xs text-slate-500">
+                          <span className="text-xs text-slate-600">
                             {new Date(run.createdAt).toLocaleDateString()}
                           </span>
                         </div>

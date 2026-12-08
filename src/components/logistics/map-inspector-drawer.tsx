@@ -949,9 +949,9 @@ export function MapEntityInspectorDrawer({
               {/* Eligible Donors */}
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
-                  <h3 className="text-xs font-semibold uppercase tracking-wide text-[#075985]">
+                  <h2 className="text-xs font-semibold uppercase tracking-wide text-[#075985]">
                     Eligible Donor Facilities ({eligibleDonors.length})
-                  </h3>
+                  </h2>
                   <ProvenanceBadge
                     provenance={selectedShortage.provenance}
                     compact
@@ -1032,10 +1032,10 @@ export function MapEntityInspectorDrawer({
               {/* Constrained / Ineligible Donors */}
               {constrainedDonors.length > 0 ? (
                 <div className="space-y-2">
-                  <h3 className="text-xs font-semibold uppercase tracking-wide text-[#64748B]">
+                  <h2 className="text-xs font-semibold uppercase tracking-wide text-[#64748B]">
                     Constrained / Ineligible Candidates (
                     {constrainedDonors.length})
-                  </h3>
+                  </h2>
                   <div className="space-y-2">
                     {constrainedDonors.map((cand) => {
                       const isSelected =

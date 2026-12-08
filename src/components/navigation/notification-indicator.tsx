@@ -66,16 +66,15 @@ export function NotificationIndicator({ className }: { className?: string }) {
         onClick={() => setOpen((prev) => !prev)}
         aria-expanded={open}
         aria-haspopup="dialog"
-        aria-label={
-          unreadCount > 0
-            ? `Notifications (${unreadCount} unread)`
-            : "Notifications (no unread alerts)"
-        }
         className="relative inline-flex size-9 items-center justify-center rounded-md border border-[#CBD5E1] bg-white text-[#475569] transition-colors hover:border-[#94A3B8] hover:bg-[#F8FAFC] hover:text-[#0F172A] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]"
       >
         <Bell className="size-4" aria-hidden="true" />
+        <span className="sr-only">
+          {unreadCount > 0 ? `${unreadCount} unread notifications` : "Notifications (no unread alerts)"}
+        </span>
         {unreadCount > 0 ? (
           <span
+            aria-hidden="true"
             className={cn(
               "mb-tabular absolute -top-1.5 -right-1.5 inline-flex min-w-[18px] items-center justify-center rounded-full px-1 py-0.5 text-[10px] leading-none font-bold text-white ring-2 ring-white",
               hasCriticalUnread ? "bg-[#991B1B]" : "bg-[#2563EB]",

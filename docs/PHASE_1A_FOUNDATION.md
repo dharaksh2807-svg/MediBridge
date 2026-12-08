@@ -53,7 +53,7 @@ One writer per file. No parallel changes to shared contracts, schema or package 
 - `prisma/migrations/migration_lock.toml`
 - `prisma/schema.prisma`
 - `scripts/seed-guard.ts`
-- `scripts/seed.ts`
+- `scripts/seed/run.ts` (current replacement for the retired foundation-only runner)
 - `src/app/api/auth/[...nextauth]/route.ts`
 - `src/app/api/v1/facilities/[facilityId]/ledger/route.ts`
 - `src/app/api/v1/facilities/route.ts`

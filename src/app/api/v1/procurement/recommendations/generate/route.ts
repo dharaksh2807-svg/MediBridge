@@ -3,6 +3,7 @@ import { generateProcurementRecommendationsService } from "@/server/services/pro
 
 export const runtime = "nodejs";
 
-export const POST = endpoint((c, i) =>
-  generateProcurementRecommendationsService(c, i.body),
+export const POST = endpoint(
+  (c, i) => generateProcurementRecommendationsService(c, i.body),
+  { rateLimit: true },
 );

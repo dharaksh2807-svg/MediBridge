@@ -78,6 +78,9 @@ export function errorResponse(
   // Never serialize database errors, connection strings, credentials or submitted values.
   return Response.json(body, {
     status,
-    headers: { "Cache-Control": "no-store" },
+    headers: {
+      "Cache-Control": "no-store",
+      ...(status === 429 ? { "Retry-After": "60" } : {}),
+    },
   });
 }

@@ -1,4 +1,5 @@
 import "server-only";
+import { extractFacilityDateFromTimestamp } from "@/domain/forecasting/date-utils";
 import { createHash, randomUUID } from "node:crypto";
 import type { Principal } from "@/contracts/auth";
 import type { Prisma, PrismaClient } from "@/generated/prisma/client";
@@ -19,12 +20,7 @@ export function exists<T>(value: T | null): T {
   return value ?? fail(404, "NOT_FOUND", "Record not found.");
 }
 export function facilityDate(now: Date, timezone: string): string {
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone: timezone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(now);
+  return extractFacilityDateFromTimestamp(now.toISOString(), timezone);
 }
 export function dateOnly(value: Date) {
   return value.toISOString().slice(0, 10);

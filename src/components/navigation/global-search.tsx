@@ -46,7 +46,6 @@ export function GlobalSearchTrigger({ className }: { className?: string }) {
     <button
       type="button"
       onClick={() => setSearchOpen(true)}
-      aria-label="Open global operational search (Command K)"
       className={cn(
         "flex h-9 items-center justify-between gap-2 rounded-md border border-[#CBD5E1] bg-[#F8FAFC] px-3 text-xs text-[#64748B] transition-colors hover:border-[#94A3B8] hover:bg-white hover:text-[#0F172A] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]",
         className,
@@ -62,7 +61,7 @@ export function GlobalSearchTrigger({ className }: { className?: string }) {
         </span>
         <span className="truncate md:hidden">Search...</span>
       </span>
-      <kbd className="hidden rounded border border-[#CBD5E1] bg-white px-1.5 py-0.5 font-sans text-[10px] font-semibold text-[#475569] sm:inline-block">
+      <kbd aria-hidden="true" className="hidden rounded border border-[#CBD5E1] bg-white px-1.5 py-0.5 font-sans text-[10px] font-semibold text-[#475569] sm:inline-block">
         ⌘K
       </kbd>
     </button>

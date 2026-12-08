@@ -7,4 +7,6 @@ import {
 export const runtime = "nodejs";
 
 export const GET = endpoint((c) => listSimulations(c));
-export const POST = endpoint((c, i) => executeSimulation(c, i.body));
+export const POST = endpoint((c, i) => executeSimulation(c, i.body), {
+  rateLimit: true,
+});

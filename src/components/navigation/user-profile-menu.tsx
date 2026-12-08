@@ -90,10 +90,10 @@ export function UserProfileMenu({
         onClick={() => setOpen((prev) => !prev)}
         aria-expanded={open}
         aria-haspopup="menu"
-        aria-label="User profile and role menu"
         className="flex h-9 items-center gap-2 rounded-md border border-[#CBD5E1] bg-white px-2 text-left transition-colors hover:border-[#94A3B8] hover:bg-[#F8FAFC] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]"
       >
-        <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-[#0F172A] text-[11px] font-semibold text-white">
+        <span className="sr-only">User profile and role menu </span>
+        <span aria-hidden="true" className="flex size-6 shrink-0 items-center justify-center rounded-full bg-[#0F172A] text-[11px] font-semibold text-white">
           {getInitials(user.name)}
         </span>
         <span className="hidden max-w-[190px] truncate text-xs font-semibold text-[#0F172A] xl:inline 2xl:max-w-[240px]">

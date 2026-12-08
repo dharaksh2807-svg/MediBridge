@@ -159,15 +159,19 @@ export function DataTable<T>({
     return copy;
   }, [data, columns, activeSort, onSortChange]);
 
+  const effectiveClientPage = Math.min(
+    clientPage, Math.max(1, Math.ceil(sortedData.length / clientPageSize)),
+  );
+
   const paginatedRows = React.useMemo(() => {
     if (!clientPagination || pagination) return sortedData;
-    const start = (clientPage - 1) * clientPageSize;
+    const start = (effectiveClientPage - 1) * clientPageSize;
     return sortedData.slice(start, start + clientPageSize);
-  }, [sortedData, clientPagination, pagination, clientPage, clientPageSize]);
+  }, [sortedData, clientPagination, pagination, effectiveClientPage, clientPageSize]);
 
   const effectivePagination = pagination ?? (clientPagination
     ? {
-        page: clientPage,
+        page: effectiveClientPage,
         pageSize: clientPageSize,
         total: sortedData.length,
         pageSizeOptions: [25, 50, 100],
@@ -314,7 +318,7 @@ export function DataTable<T>({
 
       {/* Desktop / Tablet Operational Table */}
       <div className="hidden overflow-hidden rounded-lg border border-[#E2E8F0] bg-white sm:block">
-        <div className="overflow-x-auto">
+        <div className="overflow-x-auto focus-visible:outline-2 focus-visible:outline-[#2563EB]" role="region" aria-label={caption ?? "Data table"} tabIndex={0}>
           <table className="w-full border-collapse text-left">
             {caption ? <caption className="sr-only">{caption}</caption> : null}
             <thead className="sticky top-0 z-10 bg-[#F1F5F9]">
@@ -444,9 +448,18 @@ export function DataTable<T>({
               <div
                 key={rowId}
                 onClick={onRowClick ? () => onRowClick(row) : undefined}
+                role={onRowClick ? "button" : undefined}
+                tabIndex={onRowClick ? 0 : undefined}
+                aria-pressed={onRowClick ? selected : undefined}
+                onKeyDown={onRowClick ? (event) => {
+                  if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) {
+                    event.preventDefault();
+                    onRowClick(row);
+                  }
+                } : undefined}
                 className={cn(
                   "rounded-lg border border-[#E2E8F0] bg-white p-4",
-                  onRowClick && "cursor-pointer active:bg-[#F8FAFC]",
+                  onRowClick && "cursor-pointer active:bg-[#F8FAFC] focus-visible:outline-2 focus-visible:outline-[#2563EB]",
                   selected && "border-[#2563EB] bg-[#EFF6FF]/40",
                 )}
               >
@@ -459,9 +472,18 @@ export function DataTable<T>({
             <div
               key={rowId}
               onClick={onRowClick ? () => onRowClick(row) : undefined}
+              role={onRowClick ? "button" : undefined}
+              tabIndex={onRowClick ? 0 : undefined}
+              aria-pressed={onRowClick ? selected : undefined}
+              onKeyDown={onRowClick ? (event) => {
+                if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) {
+                  event.preventDefault();
+                  onRowClick(row);
+                }
+              } : undefined}
               className={cn(
                 "space-y-2 rounded-lg border border-[#E2E8F0] bg-white p-3.5",
-                onRowClick && "cursor-pointer active:bg-[#F8FAFC]",
+                onRowClick && "cursor-pointer active:bg-[#F8FAFC] focus-visible:outline-2 focus-visible:outline-[#2563EB]",
                 selected && "border-[#2563EB] bg-[#EFF6FF]/40",
               )}
             >

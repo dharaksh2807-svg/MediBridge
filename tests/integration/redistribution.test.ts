@@ -295,6 +295,50 @@ afterAll(async () => {
 });
 
 describe.skipIf(!db || !baseUrl)("Phase 3H database-backed logistics & redistribution HTTP integration", () => {
+  it("reconciles the flagship against arrival need, complete ETA and inclusive expiry", async () => {
+    const medicine = await db!.medicine.findUniqueOrThrow({
+      where: { canonicalCode: "DEMO-X" },
+    });
+    const request = await authenticatedClient("platform_admin");
+    const response = await request(
+      `/api/v1/redistribution/recommendations?facilityId=${facilityByCode["DEMO-A"]}&medicineId=${medicine.id}`,
+    );
+    expect(response.status).toBe(200);
+    const payload = await response.json();
+    const record = payload.data.recommendations[0];
+    expect(record.recommendation.requiredQuantity).toBe(26);
+    const donorB = record.recommendation.candidates.find(
+      (c: { donorFacility: { code: string } }) =>
+        c.donorFacility.code === "DEMO-B",
+    );
+    const donorC = record.recommendation.candidates.find(
+      (c: { donorFacility: { code: string } }) =>
+        c.donorFacility.code === "DEMO-C",
+    );
+    expect(donorB.transferableQuantity).toBe(26);
+    expect(donorB.transport).toMatchObject({
+      preparationMinutes: 30,
+      handlingMinutes: 20,
+      travelMinutes: 14,
+      receivingMinutes: 20,
+      totalEtaMinutes: 84,
+      deadlineMarginMinutes: 5616,
+    });
+    expect(donorC.transport).toMatchObject({
+      totalEtaMinutes: 88,
+      deadlineMarginMinutes: 5612,
+    });
+    expect(donorB.cost).toMatchObject({
+      totalCostMinor: 28100,
+      costPerUnitMinor: 1081,
+      currency: "INR",
+    });
+    expect(
+      record.candidateDetails[donorB.donorFacility.id].batchDetails[0]
+        .remainingShelfLifeDaysAtArrival,
+    ).toBe(11);
+  });
+
   it("serves logistics network snapshot with auth, no-store, DB profiles, metro cluster bounds, and resolved active transfers", async () => {
     expect((await fetch(`${baseUrl}/api/v1/logistics/network`)).status).toBe(401);
 

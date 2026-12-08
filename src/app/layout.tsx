@@ -10,9 +10,6 @@ export default function Layout({
   return (
     <html lang="en">
       <body>
-        <a href="#main" className="sr-only focus:not-sr-only">
-          Skip to content
-        </a>
         {children}
       </body>
     </html>

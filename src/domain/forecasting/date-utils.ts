@@ -8,6 +8,8 @@ import type { ForecastingClock, ISODate } from "./types";
 
 const ISO_DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
 const MS_PER_DAY = 86_400_000;
+// Cache formatting machinery only. Inventory and projection results are always fresh.
+const facilityDateFormatters = new Map<string, Intl.DateTimeFormat>();
 
 export function parseIsoDateUtc(dateStr: ISODate): number {
   if (!ISO_DATE_REGEX.test(dateStr)) {
@@ -57,12 +59,21 @@ export function extractFacilityDateFromTimestamp(
   timezone: string = "UTC",
 ): ISODate {
   extractIsoDateFromTimestamp(timestamp);
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone: timezone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(new Date(timestamp));
+  let formatter = facilityDateFormatters.get(timezone);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat("en-CA", {
+      timeZone: timezone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    });
+    if (facilityDateFormatters.size >= 32)
+      facilityDateFormatters.delete(
+        facilityDateFormatters.keys().next().value!,
+      );
+    facilityDateFormatters.set(timezone, formatter);
+  }
+  return formatter.format(new Date(timestamp));
 }
 
 export function resolveAsOfTimestamp(

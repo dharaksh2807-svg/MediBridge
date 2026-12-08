@@ -1,3 +1,5 @@
+import { readBoundedJson } from "./request-body";
+import { consumeRateLimit } from "./rate-limit";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { uuidSchema } from "@/contracts/common";
@@ -18,6 +20,7 @@ export function endpoint(
     paginated?: boolean;
     facilityScoped?: boolean;
     allowQuery?: boolean;
+    rateLimit?: boolean;
   } = {},
 ) {
   const {
@@ -38,6 +41,15 @@ export function endpoint(
       if (facilityScoped && params.facilityId)
         requireScope(actor, params.facilityId);
       const url = new URL(request.url);
+      if (
+        options.rateLimit &&
+        !consumeRateLimit(`operation:${actor.id}:${url.pathname}`, 20)
+      )
+        throw new ApiFailure(
+          429,
+          "RATE_LIMITED",
+          "Too many requests. Retry in one minute.",
+        );
       const query: Record<string, string> = {};
       for (const [key, value] of url.searchParams) {
         if (key in query)
@@ -73,18 +85,7 @@ export function endpoint(
             "UNSUPPORTED_MEDIA_TYPE",
             "Send application/json.",
           );
-        const raw = await request.text();
-        if (Buffer.byteLength(raw) > 65536)
-          throw new ApiFailure(
-            413,
-            "PAYLOAD_TOO_LARGE",
-            "Request exceeds 64 KiB.",
-          );
-        try {
-          body = JSON.parse(raw);
-        } catch {
-          throw new ApiFailure(422, "VALIDATION_ERROR", "Invalid JSON body.");
-        }
+        body = await readBoundedJson(request);
       }
       const data = await handler(
         {

@@ -1,4 +1,6 @@
 import "server-only";
+import { createHash } from "node:crypto";
+import { consumeRateLimit } from "@/server/api/rate-limit";
 import type { NextAuthOptions } from "next-auth";
 import Credentials from "next-auth/providers/credentials";
 import { credentialsSchema } from "@/contracts/auth";
@@ -23,6 +25,14 @@ export const authOptions: NextAuthOptions = {
           password: input?.password,
         });
         if (!parsed.success) return null;
+        const identity = createHash("sha256")
+          .update(parsed.data.email)
+          .digest("hex");
+        if (
+          !consumeRateLimit("login:global", 200) ||
+          !consumeRateLimit(`login:${identity}`, 30)
+        )
+          return null;
         const user = await getDb().user.findUnique({
           where: { email: parsed.data.email },
         });

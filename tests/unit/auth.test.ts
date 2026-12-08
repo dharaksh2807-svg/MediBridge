@@ -41,6 +41,30 @@ beforeEach(() => {
   mocks.verifyPassword.mockResolvedValue(true);
 });
 describe("Phase 1A authentication regression", () => {
+  it("bounds repeated login work per normalized account and restores access after the window", async () => {
+    const credentials = {
+      ...input,
+      email: "rate-test@demo.medibridge.invalid",
+    };
+    for (let attempt = 0; attempt < 30; attempt++)
+      await authorize(credentials, {});
+    mocks.findUnique.mockClear();
+    mocks.verifyPassword.mockClear();
+    expect(
+      await authorize(
+        { ...credentials, email: credentials.email.toUpperCase() },
+        {},
+      ),
+    ).toBeNull();
+    expect(mocks.findUnique).not.toHaveBeenCalled();
+    expect(mocks.verifyPassword).not.toHaveBeenCalled();
+    const now = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 60_001);
+    try {
+      expect(await authorize(credentials, {})).not.toBeNull();
+    } finally {
+      now.mockRestore();
+    }
+  });
   it("AUTH-U01 accepts Auth.js transport fields and normalizes email", async () => {
     expect(await authorize(input, {})).toEqual({
       id: user.id,

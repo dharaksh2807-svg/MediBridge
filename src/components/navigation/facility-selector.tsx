@@ -83,7 +83,7 @@ export function FacilitySelector({ className }: { className?: string }) {
         onClick={() => setOpen((prev) => !prev)}
         aria-expanded={open}
         aria-haspopup="listbox"
-        aria-label="Facility scope selector"
+        title="Facility scope selector"
         className="flex h-9 max-w-[230px] items-center gap-2 rounded-md border border-[#CBD5E1] bg-white px-2.5 text-xs font-medium text-[#0F172A] transition-colors hover:border-[#94A3B8] hover:bg-[#F8FAFC] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]"
       >
         <Building2

@@ -5,6 +5,12 @@ export default defineConfig({
   test: {
     include: ["tests/**/*.test.ts"],
     environment: "node",
+    coverage: {
+      provider: "v8",
+      include: ["src/**/*.{ts,tsx}"],
+      exclude: ["src/generated/**", "src/**/*.d.ts"],
+      reporter: ["text-summary", "json-summary", "json", "html"],
+    },
     setupFiles: ["tests/setup.ts"],
   },
 });

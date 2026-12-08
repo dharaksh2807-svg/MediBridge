@@ -191,8 +191,9 @@ export async function getIntelligenceSnapshot(
         ] as const)
           inventory[bucket] += batch[bucket];
       }
+      const localHistoryStart = addDaysIsoDate(localDate, -90);
       const consumptionHistory = (historyByPair.get(key) ?? [])
-        .filter((r) => dateOnly(r.consumedOn) >= addDaysIsoDate(localDate, -90))
+        .filter((r) => dateOnly(r.consumedOn) >= localHistoryStart)
         .map((r) => ({
           date: dateOnly(r.consumedOn),
           quantityConsumed: r.quantity,
