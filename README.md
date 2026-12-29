@@ -4,13 +4,11 @@ Medicine supply intelligence for the **Hack2Skill Last-Mile Healthcare Crisis â€
 
 MediBridge helps authorized teams anticipate shortages, identify avoidable expiry, compare safe redistribution options and plan procurement. It is a synthetic-data hackathon prototype with deterministic decision engines and optional AI explanations.
 
-## Live demonstration
+## Repository status and demonstration
 
-Open [MediBridge](https://medibridge-theta-eight.vercel.app). Request the private demo password from the project owner through the event's private access channel. Passwords and database credentials belong in private environment configuration.
+This repository preserves the original challenge implementation. Start with the [public submission repository](https://github.com/dharaksh2807-svg/medicbridge) for the evaluator guide, release verification and current demo instructions.
 
-The six seeded role accounts use `<lowercase_role_code>@demo.medibridge.invalid`. The inventory officer works at Facility A. The facility manager and logistics coordinator work at B. The platform administrator has global scope. Use the inventory officer to request a transfer into A, then a different authorized donor approver to approve it. The auditor provides read-only access.
-
-The hosted demonstration uses the accepted Phase 6A release. This optimization branch has separate local verification and requires owner approval for deployment.
+Open the [public read-only synthetic demo](https://medibridge-theta-eight.vercel.app/) and choose the evaluator entry. Privileged role testing requires owner-authorized access to an isolated demo instance. Locally seeded demo accounts and setup steps are documented below.
 
 ## Problem-to-feature mapping
 
